@@ -113,7 +113,12 @@ export function CitywidePulse({ stats, languageMode, loading }: CitywidePulsePro
             <div key={region.id} className="space-y-1">
               <div className="flex items-baseline justify-between gap-1 text-[11px]">
                 <span className="font-semibold text-[var(--ink-primary)] truncate">
-                  {isZh ? region.labelZh : region.labelEn}
+                  {isZh ? region.labelZh : region.id === 'nt' ? (
+                    <>
+                      <span className="sm:hidden">NT</span>
+                      <span className="hidden sm:inline">{region.labelEn}</span>
+                    </>
+                  ) : region.labelEn}
                 </span>
                 <span className="font-mono text-[10px] text-[var(--ink-secondary)] tabular-nums">
                   {region.avgMinutes !== null ? formatMinutesCompact(region.avgMinutes, languageMode) : '—'}

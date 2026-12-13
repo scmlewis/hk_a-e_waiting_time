@@ -31,25 +31,30 @@ interface HospitalMapProps {
 const HK_CENTER: L.LatLngTuple = [22.34, 114.15]
 const HK_ZOOM = 11
 
-const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+// Free, zero-API-key OpenStreetMap tiles (styled via CSS filter for Daylight & Night Watch modes)
+const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 
-function compactWaitLabel(text: string): string {
-  return text
-    .replace(/Around\s*/i, '~')
-    .replace(/Over\s*/i, '>')
-    .replace(/Less than\s*/i, '<')
-    .replace(/\s*hours?/i, 'h')
-    .replace(/\s*hour/i, 'h')
-    .replace(/\s*mins?/i, 'm')
+function compactWaitLabel(text: string, locale: LanguageMode): string {
+  const cleaned = text
+    .replace(/Around\s*/gi, '~')
+    .replace(/Over\s*/gi, '>')
+    .replace(/Less than\s*/gi, '<')
+    .replace(/\s*hours?/gi, 'h')
+    .replace(/\s*minutes?/gi, 'm')
+    .replace(/\s*mins?/gi, 'm')
     .replace(/約\s*/g, '~')
     .replace(/超過\s*/g, '>')
     .replace(/少於\s*/g, '<')
     .replace(/\s*小時/g, 'h')
     .replace(/\s*分鐘/g, 'm')
     .trim()
+
+  // Prevent long operational notices (e.g. "Managing multiple resuscitation cases") from breaking map pills
+  if (cleaned.length > 9) {
+    return locale === 'zh-HK' ? '繁忙' : 'Busy'
+  }
+  return cleaned
 }
 
 export function HospitalMap({
@@ -69,13 +74,14 @@ export function HospitalMap({
 }: HospitalMapProps) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
-  const tileLayerRef = useRef<L.TileLayer | null>(null)
   const markersRef = useRef<Map<string, L.Marker>>(new Map())
   const userMarkerRef = useRef<L.CircleMarker | null>(null)
   const userCircleRef = useRef<L.CircleMarker | null>(null)
   const popupRef = useRef<L.Popup | null>(null)
   const [popupContainer, setPopupContainer] = useState<HTMLDivElement | null>(null)
   const [selectedName, setSelectedName] = useState<string | null>(null)
+  const [mapReady, setMapReady] = useState(false)
+  const hasFitInitialBoundsRef = useRef(false)
 
   const marked = hospitals.filter((h) => h.details.location)
   const selected = marked.find((h) => h.hospitalName === selectedName) ?? null
@@ -97,8 +103,9 @@ export function HospitalMap({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  // Initialise map once
+  // Initialise map whenever the container is mounted (fixes blank map after loading finishes!)
   useEffect(() => {
+    if (loading || (error && hospitals.length === 0)) return
     if (!mapRef.current || mapInstanceRef.current) return
 
     const map = L.map(mapRef.current, {
@@ -112,53 +119,60 @@ export function HospitalMap({
       ],
       maxBoundsViscosity: 0.8,
       minZoom: 10,
+      maxZoom: 18,
     })
 
-    const layer = L.tileLayer(isDark ? DARK_TILE_URL : LIGHT_TILE_URL, {
+    L.tileLayer(OSM_TILE_URL, {
       attribution: TILE_ATTRIBUTION,
-      subdomains: 'abcd',
-      maxZoom: 19,
+      maxZoom: 18,
     }).addTo(map)
-
-    tileLayerRef.current = layer
 
     L.control.zoom({ position: 'bottomright' }).addTo(map)
 
     mapInstanceRef.current = map
+    setMapReady(true)
+
+    // Ensure Leaflet recalculates dimensions whenever container resizes or becomes visible
+    let resizeObserver: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize({ animate: false })
+      })
+      resizeObserver.observe(mapRef.current)
+    }
+
+    const timer = window.setTimeout(() => {
+      map.invalidateSize({ animate: false })
+    }, 100)
 
     return () => {
+      window.clearTimeout(timer)
+      resizeObserver?.disconnect()
       map.remove()
       mapInstanceRef.current = null
-      tileLayerRef.current = null
+      markersRef.current.clear()
+      userMarkerRef.current = null
+      userCircleRef.current = null
+      hasFitInitialBoundsRef.current = false
+      setMapReady(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [loading, error, hospitals.length])
 
-  // Switch tiles seamlessly when Daylight / Night Watch changes
+  // Pan smoothly to highlighted hospital when user interacts with the decision rail
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map) return
-
-    if (tileLayerRef.current) {
-      tileLayerRef.current.setUrl(isDark ? DARK_TILE_URL : LIGHT_TILE_URL)
-    }
-  }, [isDark])
-
-  // Pan smoothly to highlighted hospital when user clicks/focuses from the decision rail
-  useEffect(() => {
-    const map = mapInstanceRef.current
-    if (!map || !highlightedHospitalName) return
+    if (!map || !mapReady || !highlightedHospitalName) return
 
     const target = marked.find((h) => h.hospitalName === highlightedHospitalName)
     if (target?.details.location) {
-      map.panTo([target.details.location.lat, target.details.location.lng], { animate: true, duration: 0.4 })
+      map.panTo([target.details.location.lat, target.details.location.lng], { animate: true, duration: 0.35 })
     }
-  }, [highlightedHospitalName, marked])
+  }, [highlightedHospitalName, marked, mapReady])
 
   // Sync live wait-time pill markers
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map) return
+    if (!map || !mapReady) return
 
     const nextNames = new Set(marked.map((h) => h.hospitalName))
 
@@ -173,7 +187,7 @@ export function HospitalMap({
       const { lat, lng } = hospital.details.location!
       const waitStatus = hospital.triage[selectedTriageCategory].waitStatus
       const color = WAIT_STATUS_COLORS[waitStatus]
-      const waitShort = compactWaitLabel(hospital.triage[selectedTriageCategory].waitingTimeText)
+      const waitShort = compactWaitLabel(hospital.triage[selectedTriageCategory].waitingTimeText, languageMode)
       const isSelected = hospital.hospitalName === selectedName || hospital.hospitalName === highlightedHospitalName
       const isBest = hospital.hospitalName === bestHospitalName
 
@@ -209,19 +223,30 @@ export function HospitalMap({
         )
       }
     }
-  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName])
+
+    // Fit all 18 HK hospitals cleanly inside both desktop split-screen and mobile viewports once
+    if (!hasFitInitialBoundsRef.current && marked.length >= 2) {
+      const bounds = L.latLngBounds(
+        marked.map((h) => [h.details.location!.lat, h.details.location!.lng] as L.LatLngTuple),
+      )
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [34, 34], maxZoom: 11, animate: false })
+        hasFitInitialBoundsRef.current = true
+      }
+    }
+  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName, mapReady, languageMode])
 
   // Sync user-location marker
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map) return
+    if (!map || !mapReady) return
 
     if (userLocation && locationStatus === 'ready') {
       if (!userCircleRef.current) {
         userCircleRef.current = L.circleMarker([userLocation.lat, userLocation.lng], {
           radius: 22,
           fillColor: '#2563EB',
-          fillOpacity: 0.14,
+          fillOpacity: 0.16,
           color: 'transparent',
           weight: 0,
           interactive: false,
@@ -252,12 +277,12 @@ export function HospitalMap({
         userMarkerRef.current = null
       }
     }
-  }, [userLocation, locationStatus])
+  }, [userLocation, locationStatus, mapReady])
 
   // Sync popup
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map) return
+    if (!map || !mapReady) return
 
     map.closePopup()
     popupRef.current = null
@@ -285,7 +310,7 @@ export function HospitalMap({
       popupRef.current = popup
       setPopupContainer(container)
     }
-  }, [selected])
+  }, [selected, mapReady])
 
   if (loading) {
     return (
@@ -310,7 +335,9 @@ export function HospitalMap({
     <div
       className={`relative ${
         fillHeight ? 'h-full min-h-[520px]' : 'aspect-[4/3] min-h-[400px]'
-      } w-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface-subtle)]`}
+      } w-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface-subtle)] ${
+        isDark ? 'ae-map-dark' : 'ae-map-light'
+      }`}
     >
       <div ref={mapRef} className="h-full w-full" role="img" aria-label={labels.viewMap} />
 

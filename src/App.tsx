@@ -383,7 +383,7 @@ function App() {
               onSelectCategory={handleTriageCategoryChange}
               languageMode={languageMode}
             />
-            <div className="h-[calc(100dvh-230px)] min-h-[460px]">
+            <div className="h-[calc(100dvh-350px)] min-h-[340px] max-h-[470px] md:h-[calc(100dvh-230px)] md:max-h-none">
               <HospitalMap
                 hospitals={visibleHospitals}
                 selectedTriageCategory={selectedTriageCategory}
@@ -654,7 +654,7 @@ function App() {
       {/* Mobile Overlay Backdrop */}
       {hasMobileOverlayOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          className="fixed inset-0 z-[620] bg-black/50 md:hidden"
           onClick={() => {
             setIsMobileFilterSheetOpen(false)
             setIsMobileSortSheetOpen(false)
@@ -666,7 +666,7 @@ function App() {
       {/* Mobile Filter Sheet */}
       {activeView === 'wait-times' && (
         <div
-          className={`fixed inset-x-0 bottom-0 z-40 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+          className={`fixed inset-x-0 bottom-0 z-[650] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
             isMobileFilterSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
           role="dialog"
@@ -680,7 +680,7 @@ function App() {
             <button
               type="button"
               onClick={() => setIsMobileFilterSheetOpen(false)}
-              className="border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--ink-primary)]"
+              className="min-h-10 border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
             >
               {labels.hospitalTable.hide}
             </button>
@@ -714,7 +714,7 @@ function App() {
       {/* Mobile Sort Sheet */}
       {activeView === 'wait-times' && (
         <div
-          className={`fixed inset-x-0 bottom-0 z-40 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+          className={`fixed inset-x-0 bottom-0 z-[650] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
             isMobileSortSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
           role="dialog"
@@ -728,7 +728,7 @@ function App() {
             <button
               type="button"
               onClick={() => setIsMobileSortSheetOpen(false)}
-              className="border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--ink-primary)]"
+              className="min-h-10 border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
             >
               {labels.hospitalTable.hide}
             </button>
@@ -759,7 +759,7 @@ function App() {
       {/* Mobile Bottom Action Bar */}
       {(activeView === 'wait-times' || activeView === 'map') && (
         <div
-          className={`fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 pt-2.5 pb-6 transition-transform duration-200 md:hidden ${
+          className={`fixed inset-x-0 bottom-0 z-[600] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 pt-2.5 pb-6 transition-transform duration-200 md:hidden ${
             hasMobileOverlayOpen ? 'translate-y-full' : 'translate-y-0'
           }`}
         >

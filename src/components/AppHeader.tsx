@@ -123,7 +123,7 @@ export function AppHeader({
               onClick={toggleThemeMode}
               aria-label={isDark ? labels.themeLight : labels.themeDark}
               title={isDark ? (isZh ? '切換日間高對比模式' : 'Switch to Daylight Mode') : (isZh ? '切換夜間值守模式' : 'Switch to Night Watch')}
-              className="tactile-press inline-flex h-9 w-9 cursor-pointer items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)]"
+              className="tactile-press inline-flex h-11 w-11 cursor-pointer items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)] md:h-9 md:w-9"
             >
               <Icon name={isDark ? 'sun' : 'moon'} className="h-4 w-4" strokeWidth={2} />
             </button>
@@ -131,7 +131,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={toggleLanguageMode}
-              className="tactile-press inline-flex h-9 cursor-pointer items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)]"
+              className="tactile-press inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)] md:h-9 md:min-w-0"
               aria-label={`${labels.languageTraditionalChinese} / ${labels.languageEnglish}`}
               aria-pressed={languageMode === 'zh-HK'}
             >
@@ -151,7 +151,7 @@ export function AppHeader({
 
             <a
               href="tel:999"
-              className="tactile-press inline-flex h-9 items-center gap-1 bg-[var(--accent-signal)] px-2.5 font-mono text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)]"
+              className="tactile-press inline-flex h-11 items-center gap-1 bg-[var(--accent-signal)] px-3 font-mono text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] md:h-9 md:px-2.5"
               aria-label={labels.callEmergencyNow}
             >
               <Icon name="phone" className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -165,7 +165,7 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => handleViewChange('wait-times')}
-            className={`py-2 text-xs font-bold transition-colors ${
+            className={`min-h-11 py-2 text-xs font-bold transition-colors ${
               activeView === 'wait-times'
                 ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
                 : 'text-[var(--ink-secondary)]'
@@ -176,7 +176,7 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => handleViewChange('map')}
-            className={`border-x border-[var(--border-subtle)] py-2 text-xs font-bold transition-colors ${
+            className={`min-h-11 border-x border-[var(--border-subtle)] py-2 text-xs font-bold transition-colors ${
               activeView === 'map'
                 ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
                 : 'text-[var(--ink-secondary)]'
@@ -187,7 +187,7 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => handleViewChange('overview')}
-            className={`py-2 text-xs font-bold transition-colors ${
+            className={`min-h-11 py-2 text-xs font-bold transition-colors ${
               activeView === 'overview'
                 ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
                 : 'text-[var(--ink-secondary)]'

@@ -62,12 +62,12 @@ export function DecisionHero({
   return (
     <section
       aria-label={isZh ? '最佳就診建議' : 'Best hospital recommendation'}
-      className="enter-fade-up border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-[4px_4px_0px_var(--border-strong)]"
+      className="enter-fade-up border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-[4px_4px_0px_var(--accent-signal)]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 bg-[var(--accent-signal)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap bg-[var(--accent-signal)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
               {headlineTag}
             </span>
             {timeSavedVsNearestMinutes !== null && timeSavedVsNearestMinutes >= 15 && nearestHospital && (
@@ -154,7 +154,7 @@ export function DecisionHero({
             type="button"
             onClick={onUseMyLocation}
             disabled={locationStatus === 'locating'}
-            className="tactile-press ml-auto inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 bg-m3-primary px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50"
+            className="tactile-press inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 bg-m3-primary px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50 sm:ml-auto sm:min-h-10 sm:w-auto"
           >
             <Icon name="map-pin" className="h-3.5 w-3.5" strokeWidth={2.5} />
             {locationStatus === 'locating'

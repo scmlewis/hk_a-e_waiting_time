@@ -46,7 +46,7 @@ export function MapPopup({ hospital, selectedTriageCategory, languageMode, label
         </button>
       </div>
 
-      <p className="mt-2 font-mono text-xs font-bold text-[var(--ink-primary)]">
+      <p className="mt-2 font-mono text-xs font-bold leading-snug text-[var(--ink-primary)]">
         {labels.category}: {selectedTriageCategory} · {triage.waitingTimeText}
         {triage.upperBoundText ? ` (${triage.upperBoundText})` : ''}
       </p>
@@ -56,7 +56,7 @@ export function MapPopup({ hospital, selectedTriageCategory, languageMode, label
           href={hospital.details.mapsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 bg-[var(--bg-ink-invert)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink-invert-text)]"
+          className="ae-popup-btn-primary inline-flex min-h-9 items-center gap-1 bg-[var(--bg-ink-invert)] px-3 py-1.5 text-xs font-bold text-[var(--ink-invert-text)]"
         >
           <Icon name="map-pin" className="h-3.5 w-3.5" />
           {labels.viewOnMaps}
@@ -64,7 +64,7 @@ export function MapPopup({ hospital, selectedTriageCategory, languageMode, label
         {hospital.details.phone.dialHref && (
           <a
             href={hospital.details.phone.dialHref}
-            className="inline-flex items-center gap-1 border border-[var(--border-strong)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
+            className="ae-popup-btn-secondary inline-flex min-h-9 items-center gap-1 border border-[var(--border-strong)] px-3 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
           >
             <Icon name="phone" className="h-3.5 w-3.5" />
             {labels.callHospital}
@@ -74,7 +74,7 @@ export function MapPopup({ hospital, selectedTriageCategory, languageMode, label
           href={whatsAppUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+          className="ae-popup-btn-secondary inline-flex min-h-9 items-center gap-1 border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
         >
           <Icon name="share" className="h-3.5 w-3.5" />
           {isZh ? '分享' : 'Share'}
