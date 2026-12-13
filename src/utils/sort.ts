@@ -1,8 +1,9 @@
 import type { HospitalWaitingTime, TriageCategory } from '../types/ae'
 import type { Coordinate } from './distance'
 import { haversineDistanceKm } from './distance'
+import { estimateTravelMinutes } from './decisionEngine'
 
-export type SortMode = 'waiting' | 'name' | 'nearest'
+export type SortMode = 'fastest' | 'waiting' | 'name' | 'nearest'
 
 function compareByName(left: HospitalWaitingTime, right: HospitalWaitingTime): number {
   return left.hospitalName.localeCompare(right.hospitalName)
@@ -53,6 +54,30 @@ export function sortHospitals(
 
   if (mode === 'name') {
     return copy.sort(compareByName)
+  }
+
+  if (mode === 'fastest') {
+    return copy.sort((left, right) => {
+      const leftWait = left.triage[triageCategory].waitingMinutes
+      const rightWait = right.triage[triageCategory].waitingMinutes
+      if (leftWait === null && rightWait === null) return compareByName(left, right)
+      if (leftWait === null) return 1
+      if (rightWait === null) return -1
+
+      const leftDist = getDistanceForSort(left, userLocation)
+      const rightDist = getDistanceForSort(right, userLocation)
+      const leftTravel = estimateTravelMinutes(leftDist, left.hospitalName).minutes ?? 0
+      const rightTravel = estimateTravelMinutes(rightDist, right.hospitalName).minutes ?? 0
+
+      const leftTotal = leftWait + leftTravel
+      const rightTotal = rightWait + rightTravel
+
+      if (leftTotal === rightTotal) {
+        return compareByWaitingTime(left, right, triageCategory)
+      }
+
+      return leftTotal - rightTotal
+    })
   }
 
   if (mode === 'nearest') {

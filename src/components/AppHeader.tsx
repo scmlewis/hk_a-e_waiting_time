@@ -7,187 +7,196 @@ export type AppView = 'wait-times' | 'overview' | 'map'
 interface AppHeaderProps {
   labels: AppLabels
   languageMode: LanguageMode
+  isDark: boolean
   loading: boolean
   isRefreshing: boolean
   activeView: AppView
-  isLegendExpanded: boolean
   sourceUpdateTime: string
   countdownSeconds: number
   isStale: boolean
-  waitSemanticsHint: string
   toggleLanguageMode: () => void
+  toggleThemeMode: () => void
   loadData: () => Promise<void>
   handleViewChange: (view: AppView) => void
-  setIsLegendExpanded: (expanded: boolean) => void
 }
 
 export function AppHeader({
   labels,
   languageMode,
+  isDark,
   loading,
   isRefreshing,
   activeView,
-  isLegendExpanded,
   sourceUpdateTime,
   countdownSeconds,
   isStale,
-  waitSemanticsHint,
   toggleLanguageMode,
+  toggleThemeMode,
   loadData,
   handleViewChange,
-  setIsLegendExpanded,
 }: AppHeaderProps) {
+  const isZh = languageMode === 'zh-HK'
+
   return (
-    <header className="enter-fade-up border-b border-m3-outline-variant pb-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center text-2xl font-black tracking-tight text-m3-on-surface md:text-3xl">
-            <img
-              src={`${import.meta.env.BASE_URL}emergency-icon.svg`}
-              alt=""
+    <header className="border-b-2 border-[var(--border-strong)] bg-[var(--bg-canvas)]">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 px-4 py-3 md:px-6">
+        {/* Top instrument row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center bg-[var(--accent-signal)] text-white font-mono text-base font-black"
               aria-hidden="true"
-              className="mr-3 h-8 w-8 rounded-lg md:h-9 md:w-9"
-            />
-            {labels.title}
-          </h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleLanguageMode}
-            className="inline-flex min-h-10 items-center gap-1 border border-m3-outline px-2.5 py-1.5 text-xs font-medium tracking-wide text-m3-on-surface-variant transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-            aria-label={`${labels.languageTraditionalChinese} / ${labels.languageEnglish}`}
-            aria-pressed={languageMode === 'zh-HK'}
-          >
-            <span className="font-bold">語</span>
-            <span>{languageMode === 'en' ? 'EN' : '繁'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            disabled={loading || isRefreshing}
-            className="hidden cursor-pointer items-center bg-m3-primary px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-m3-on-primary transition-colors duration-200 hover:bg-m3-primary/90 disabled:cursor-not-allowed disabled:opacity-40 md:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-          >
-            {isRefreshing ? (
-              <Icon name="spinner" className="animate-spin -ml-1 mr-1.5 h-3.5 w-3.5" />
-            ) : null}
-            {isRefreshing ? labels.refreshing : labels.refreshNow}
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-4 flex w-full gap-0 border-b border-m3-outline-variant" role="tablist" aria-label="Main views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === 'wait-times'}
-          onClick={() => handleViewChange('wait-times')}
-          className={`relative px-4 py-2.5 text-sm font-medium transition-colors duration-200 ${
-            activeView === 'wait-times'
-              ? 'text-m3-primary'
-              : 'text-m3-on-surface-variant hover:text-m3-on-surface'
-          }`}
-        >
-          {labels.viewWaitTimes}
-          {activeView === 'wait-times' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 -mb-px bg-m3-primary" />
-          )}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === 'overview'}
-          onClick={() => handleViewChange('overview')}
-          className={`relative px-4 py-2.5 text-sm font-medium transition-colors duration-200 ${
-            activeView === 'overview'
-              ? 'text-m3-primary'
-              : 'text-m3-on-surface-variant hover:text-m3-on-surface'
-          }`}
-        >
-          {labels.viewOverview}
-          {activeView === 'overview' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 -mb-px bg-m3-primary" />
-          )}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === 'map'}
-          onClick={() => handleViewChange('map')}
-          className={`relative px-4 py-2.5 text-sm font-medium transition-colors duration-200 ${
-            activeView === 'map'
-              ? 'text-m3-primary'
-              : 'text-m3-on-surface-variant hover:text-m3-on-surface'
-          }`}
-        >
-          {labels.viewMap}
-          {activeView === 'map' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 -mb-px bg-m3-primary" />
-          )}
-        </button>
-      </div>
-
-      {activeView === 'wait-times' && (
-        <div className="mt-4">
-          <button
-            type="button"
-            onClick={() => setIsLegendExpanded(!isLegendExpanded)}
-            className="flex w-full items-center justify-between gap-2 border border-m3-outline-variant px-3 py-2.5 text-xs font-medium tracking-wide text-m3-on-surface-variant transition-colors duration-200 hover:bg-m3-surface-container-high"
-          >
-            <span className="flex items-center gap-2">
-              <Icon name="info" className="h-3.5 w-3.5" strokeWidth={2.5} />
-              <span className="font-mono text-[11px] text-m3-on-surface">
-                {sourceUpdateTime || labels.lastUpdated.unknownTimestamp}
-              </span>
-              <span className="text-m3-on-surface-variant/60">·</span>
-              <span className="text-[10px] text-m3-primary font-mono">
-                {formatCountdown(countdownSeconds)}
-              </span>
-              {isStale && (
-                <span className="text-[10px] text-m3-tertiary">stale</span>
-              )}
-            </span>
-            <Icon
-              name="chevron-down"
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${isLegendExpanded ? 'rotate-180' : ''}`}
-              strokeWidth={2.5}
-            />
-          </button>
-          <div
-            className={`grid overflow-hidden transition-all duration-200 ${
-              isLegendExpanded ? 'mt-2 grid-rows-[1fr] opacity-100' : 'mt-0 grid-rows-[0fr] opacity-0'
-            }`}
-          >
-            <div className="min-h-0">
-              <div className="flex flex-wrap gap-3 border border-m3-outline-variant border-t-0 px-3 py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-green-400">
-                  <span className="h-2 w-2 rounded-full bg-green-500" />
-                  {labels.shortWait}
+            >
+              +
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight text-[var(--ink-primary)] sm:text-lg">
+                {isZh ? '香港急症室即時決策' : 'HK A&E Dispatch'}
+              </h1>
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--ink-secondary)]">
+                <span className="truncate">
+                  {sourceUpdateTime || labels.lastUpdated.unknownTimestamp}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-amber-400">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
-                  {labels.moderateWait}
+                <span>·</span>
+                <span className="text-[var(--accent-signal)] font-semibold tabular-nums">
+                  {formatCountdown(countdownSeconds)}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-red-400">
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
-                  {labels.longWait}
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-m3-on-surface-variant">
-                  <span className="h-2 w-2 rounded-full bg-m3-outline" />
-                  {labels.unknownWait}
-                </span>
-              </div>
-              <div
-                className="border border-m3-outline-variant border-t-0 border-l-2 border-l-m3-outline pl-3 py-2 text-xs leading-relaxed font-medium text-m3-on-surface-variant"
-                role="note"
-              >
-                {waitSemanticsHint}
+                {isStale && (
+                  <span className="bg-[var(--status-moderate-bg)] px-1 text-[var(--status-moderate)] font-bold">
+                    {isZh ? '資料偏舊' : 'STALE'}
+                  </span>
+                )}
               </div>
             </div>
           </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Desktop view switcher */}
+            <nav
+              className="hidden items-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:flex"
+              role="tablist"
+              aria-label="Main views"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'wait-times'}
+                onClick={() => handleViewChange('wait-times')}
+                className={`cursor-pointer px-3 py-1.5 text-xs font-bold transition-colors ${
+                  activeView === 'wait-times'
+                    ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {isZh ? '決策主頁' : 'Decide'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'map'}
+                onClick={() => handleViewChange('map')}
+                className={`cursor-pointer border-x border-[var(--border-subtle)] px-3 py-1.5 text-xs font-bold transition-colors ${
+                  activeView === 'map'
+                    ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {labels.viewMap}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'overview'}
+                onClick={() => handleViewChange('overview')}
+                className={`cursor-pointer px-3 py-1.5 text-xs font-bold transition-colors ${
+                  activeView === 'overview'
+                    ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {isZh ? '分流指南' : 'Triage Guide'}
+              </button>
+            </nav>
+
+            <button
+              type="button"
+              onClick={toggleThemeMode}
+              aria-label={isDark ? labels.themeLight : labels.themeDark}
+              title={isDark ? (isZh ? '切換日間高對比模式' : 'Switch to Daylight Mode') : (isZh ? '切換夜間值守模式' : 'Switch to Night Watch')}
+              className="tactile-press inline-flex h-9 w-9 cursor-pointer items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)]"
+            >
+              <Icon name={isDark ? 'sun' : 'moon'} className="h-4 w-4" strokeWidth={2} />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleLanguageMode}
+              className="tactile-press inline-flex h-9 cursor-pointer items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)]"
+              aria-label={`${labels.languageTraditionalChinese} / ${labels.languageEnglish}`}
+              aria-pressed={languageMode === 'zh-HK'}
+            >
+              <span>{languageMode === 'en' ? '繁' : 'EN'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading || isRefreshing}
+              aria-label={labels.refreshNow}
+              className="tactile-press hidden h-9 cursor-pointer items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)] disabled:opacity-40 sm:inline-flex"
+            >
+              <Icon name="refresh" className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} strokeWidth={2.2} />
+              <span className="hidden xl:inline">{isRefreshing ? labels.refreshing : labels.refreshNow}</span>
+            </button>
+
+            <a
+              href="tel:999"
+              className="tactile-press inline-flex h-9 items-center gap-1 bg-[var(--accent-signal)] px-2.5 font-mono text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)]"
+              aria-label={labels.callEmergencyNow}
+            >
+              <Icon name="phone" className="h-3.5 w-3.5" strokeWidth={2.5} />
+              <span>999</span>
+            </a>
+          </div>
         </div>
-      )}
+
+        {/* Mobile view switcher */}
+        <div className="grid grid-cols-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:hidden">
+          <button
+            type="button"
+            onClick={() => handleViewChange('wait-times')}
+            className={`py-2 text-xs font-bold transition-colors ${
+              activeView === 'wait-times'
+                ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            {isZh ? '決策主頁' : 'Decide'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleViewChange('map')}
+            className={`border-x border-[var(--border-subtle)] py-2 text-xs font-bold transition-colors ${
+              activeView === 'map'
+                ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            {labels.viewMap}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleViewChange('overview')}
+            className={`py-2 text-xs font-bold transition-colors ${
+              activeView === 'overview'
+                ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            {isZh ? '分流指南' : 'Guide'}
+          </button>
+        </div>
+      </div>
     </header>
   )
 }

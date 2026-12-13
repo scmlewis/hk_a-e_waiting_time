@@ -21,14 +21,36 @@ interface HospitalMapProps {
   error: string | null
   labels: AppLabels
   languageMode: LanguageMode
+  isDark?: boolean
+  highlightedHospitalName?: string | null
+  bestHospitalName?: string | null
+  onSelectHospital?: (hospitalName: string) => void
+  fillHeight?: boolean
 }
 
-const HK_CENTER: L.LatLngTuple = [22.35, 114.15]
+const HK_CENTER: L.LatLngTuple = [22.34, 114.15]
 const HK_ZOOM = 11
 
-const TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
 const TILE_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+
+function compactWaitLabel(text: string): string {
+  return text
+    .replace(/Around\s*/i, '~')
+    .replace(/Over\s*/i, '>')
+    .replace(/Less than\s*/i, '<')
+    .replace(/\s*hours?/i, 'h')
+    .replace(/\s*hour/i, 'h')
+    .replace(/\s*mins?/i, 'm')
+    .replace(/約\s*/g, '~')
+    .replace(/超過\s*/g, '>')
+    .replace(/少於\s*/g, '<')
+    .replace(/\s*小時/g, 'h')
+    .replace(/\s*分鐘/g, 'm')
+    .trim()
+}
 
 export function HospitalMap({
   hospitals,
@@ -39,10 +61,16 @@ export function HospitalMap({
   error,
   labels,
   languageMode,
+  isDark = false,
+  highlightedHospitalName = null,
+  bestHospitalName = null,
+  onSelectHospital,
+  fillHeight = false,
 }: HospitalMapProps) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
-  const markersRef = useRef<Map<string, L.CircleMarker>>(new Map())
+  const tileLayerRef = useRef<L.TileLayer | null>(null)
+  const markersRef = useRef<Map<string, L.Marker>>(new Map())
   const userMarkerRef = useRef<L.CircleMarker | null>(null)
   const userCircleRef = useRef<L.CircleMarker | null>(null)
   const popupRef = useRef<L.Popup | null>(null)
@@ -54,6 +82,7 @@ export function HospitalMap({
 
   const selectHospital = (hospital: HospitalWaitingTime) => {
     setSelectedName(hospital.hospitalName)
+    onSelectHospital?.(hospital.hospitalName)
     void trackEvent('map_marker_tapped', { hospitalName: hospital.hospitalName })
   }
 
@@ -85,11 +114,13 @@ export function HospitalMap({
       minZoom: 10,
     })
 
-    L.tileLayer(TILE_URL, {
+    const layer = L.tileLayer(isDark ? DARK_TILE_URL : LIGHT_TILE_URL, {
       attribution: TILE_ATTRIBUTION,
       subdomains: 'abcd',
       maxZoom: 19,
     }).addTo(map)
+
+    tileLayerRef.current = layer
 
     L.control.zoom({ position: 'bottomright' }).addTo(map)
 
@@ -98,17 +129,39 @@ export function HospitalMap({
     return () => {
       map.remove()
       mapInstanceRef.current = null
+      tileLayerRef.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Sync hospital markers
+  // Switch tiles seamlessly when Daylight / Night Watch changes
+  useEffect(() => {
+    const map = mapInstanceRef.current
+    if (!map) return
+
+    if (tileLayerRef.current) {
+      tileLayerRef.current.setUrl(isDark ? DARK_TILE_URL : LIGHT_TILE_URL)
+    }
+  }, [isDark])
+
+  // Pan smoothly to highlighted hospital when user clicks/focuses from the decision rail
+  useEffect(() => {
+    const map = mapInstanceRef.current
+    if (!map || !highlightedHospitalName) return
+
+    const target = marked.find((h) => h.hospitalName === highlightedHospitalName)
+    if (target?.details.location) {
+      map.panTo([target.details.location.lat, target.details.location.lng], { animate: true, duration: 0.4 })
+    }
+  }, [highlightedHospitalName, marked])
+
+  // Sync live wait-time pill markers
   useEffect(() => {
     const map = mapInstanceRef.current
     if (!map) return
 
     const nextNames = new Set(marked.map((h) => h.hospitalName))
 
-    // Remove stale markers
     markersRef.current.forEach((marker, name) => {
       if (!nextNames.has(name)) {
         marker.remove()
@@ -116,45 +169,47 @@ export function HospitalMap({
       }
     })
 
-    // Add / update markers
     for (const hospital of marked) {
       const { lat, lng } = hospital.details.location!
-      const color = WAIT_STATUS_COLORS[hospital.triage[selectedTriageCategory].waitStatus]
-      const isSelected = hospital.hospitalName === selectedName
-      const radius = isSelected ? 12 : 9
+      const waitStatus = hospital.triage[selectedTriageCategory].waitStatus
+      const color = WAIT_STATUS_COLORS[waitStatus]
+      const waitShort = compactWaitLabel(hospital.triage[selectedTriageCategory].waitingTimeText)
+      const isSelected = hospital.hospitalName === selectedName || hospital.hospitalName === highlightedHospitalName
+      const isBest = hospital.hospitalName === bestHospitalName
+
+      const icon = L.divIcon({
+        className: 'ae-map-marker-wrapper',
+        html: `<div class="ae-map-pill ${isSelected ? 'ae-map-pill--selected' : ''} ${
+          isBest ? 'ae-map-pill--best' : ''
+        }"><span class="ae-map-pill__dot" style="background:${isBest ? '#ffffff' : color}"></span><span>${waitShort}</span></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      })
 
       let marker = markersRef.current.get(hospital.hospitalName)
       if (!marker) {
-        marker = L.circleMarker([lat, lng], {
-          radius,
-          fillColor: color,
-          fillOpacity: 1,
-          color: isSelected ? '#ffffff' : 'transparent',
-          weight: isSelected ? 3 : 0,
-          bubblingMouseEvents: false,
+        marker = L.marker([lat, lng], {
+          icon,
+          zIndexOffset: isSelected ? 800 : isBest ? 500 : 100,
         })
           .addTo(map)
           .on('click', () => selectHospital(hospital))
 
         marker.bindTooltip(
-          `${hospital.hospitalName}: ${hospital.triage[selectedTriageCategory].waitingTimeText}`,
-          { direction: 'top', offset: [0, -10], className: 'map-tooltip' },
+          `${hospital.hospitalName} · ${hospital.triage[selectedTriageCategory].waitingTimeText}`,
+          { direction: 'top', offset: [0, -14], className: 'map-tooltip' },
         )
 
         markersRef.current.set(hospital.hospitalName, marker)
       } else {
-        marker.setRadius(radius)
-        marker.setStyle({
-          fillColor: color,
-          color: isSelected ? '#ffffff' : 'transparent',
-          weight: isSelected ? 3 : 0,
-        })
+        marker.setIcon(icon)
+        marker.setZIndexOffset(isSelected ? 800 : isBest ? 500 : 100)
         marker.setTooltipContent(
-          `${hospital.hospitalName}: ${hospital.triage[selectedTriageCategory].waitingTimeText}`,
+          `${hospital.hospitalName} · ${hospital.triage[selectedTriageCategory].waitingTimeText}`,
         )
       }
     }
-  }, [marked, selectedTriageCategory, selectedName])
+  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName])
 
   // Sync user-location marker
   useEffect(() => {
@@ -164,9 +219,9 @@ export function HospitalMap({
     if (userLocation && locationStatus === 'ready') {
       if (!userCircleRef.current) {
         userCircleRef.current = L.circleMarker([userLocation.lat, userLocation.lng], {
-          radius: 20,
-          fillColor: '#3b82f6',
-          fillOpacity: 0.12,
+          radius: 22,
+          fillColor: '#2563EB',
+          fillOpacity: 0.14,
           color: 'transparent',
           weight: 0,
           interactive: false,
@@ -178,10 +233,10 @@ export function HospitalMap({
       if (!userMarkerRef.current) {
         userMarkerRef.current = L.circleMarker([userLocation.lat, userLocation.lng], {
           radius: 6,
-          fillColor: '#3b82f6',
+          fillColor: '#2563EB',
           fillOpacity: 1,
           color: '#ffffff',
-          weight: 2,
+          weight: 2.5,
           interactive: false,
         }).addTo(map)
       } else {
@@ -204,7 +259,6 @@ export function HospitalMap({
     const map = mapInstanceRef.current
     if (!map) return
 
-    // Remove existing popup
     map.closePopup()
     popupRef.current = null
     setPopupContainer(null)
@@ -236,7 +290,9 @@ export function HospitalMap({
   if (loading) {
     return (
       <div
-        className="aspect-[4/3] w-full animate-pulse border border-m3-outline-variant bg-m3-surface-container-high"
+        className={`${
+          fillHeight ? 'h-full min-h-[480px]' : 'aspect-[4/3]'
+        } w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)]`}
         aria-hidden="true"
       />
     )
@@ -244,15 +300,39 @@ export function HospitalMap({
 
   if (error && hospitals.length === 0) {
     return (
-      <p className="border border-m3-error/50 p-4 text-sm text-m3-error" role="alert">
+      <p className="border border-[var(--status-long)] p-4 text-sm text-[var(--status-long)]" role="alert">
         {error}
       </p>
     )
   }
 
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden border border-m3-outline-variant">
-      <div ref={mapRef} className="h-full w-full bg-[#0E1513]" role="img" aria-label={labels.viewMap} />
+    <div
+      className={`relative ${
+        fillHeight ? 'h-full min-h-[520px]' : 'aspect-[4/3] min-h-[400px]'
+      } w-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface-subtle)]`}
+    >
+      <div ref={mapRef} className="h-full w-full" role="img" aria-label={labels.viewMap} />
+
+      {/* Floating Legend Pill on Map */}
+      <div className="pointer-events-none absolute left-3 top-3 z-[400] flex flex-wrap items-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 font-mono text-[10px] text-[var(--ink-primary)] backdrop-blur-sm">
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-[var(--accent-signal)]" />
+          {languageMode === 'zh-HK' ? '最快推薦' : 'BEST'}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-[#22c55e]" />
+          {labels.shortWait}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-[#f59e0b]" />
+          {labels.moderateWait}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-[#ef4444]" />
+          {labels.longWait}
+        </span>
+      </div>
 
       {popupContainer &&
         selected &&

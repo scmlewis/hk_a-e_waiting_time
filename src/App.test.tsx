@@ -37,9 +37,9 @@ describe('App UI - Modern Enhancements', () => {
         // Since jsdom doesn't really "hide" based on tailwind classes unless we use a specific lib,
         // we just check if the elements exist in the DOM with the expected classes.
 
-        const refreshButton = screen.getByLabelText(/Refresh now|正在更新/i)
-        expect(refreshButton).toBeInTheDocument()
-        expect(refreshButton.querySelector('svg')).toBeInTheDocument()
+        const refreshButtons = screen.getAllByLabelText(/Refresh now|正在更新/i)
+        expect(refreshButtons.length).toBeGreaterThan(0)
+        expect(refreshButtons[0].querySelector('svg')).toBeInTheDocument()
 
         const quickSortDivs = screen.getAllByText(/Sort|排序/i)
         expect(quickSortDivs.length).toBeGreaterThan(0)

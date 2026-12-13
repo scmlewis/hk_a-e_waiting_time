@@ -83,11 +83,9 @@ describe('HospitalDetails UI', () => {
         const callButton = screen.getByText('Call hospital').closest('a')
         const mapsButton = screen.getByText('View on Maps').closest('a')
 
+        const shareButton = screen.getByText('Share').closest('a')
         expect(callButton).toHaveAttribute('href', 'tel:12345678')
         expect(mapsButton).toHaveAttribute('href', 'https://maps.google.com')
-
-        // Check for M3 button classes
-        expect(callButton).toHaveClass('bg-m3-error-container')
-        expect(mapsButton).toHaveClass('bg-transparent')
+        expect(shareButton).toHaveAttribute('href', expect.stringContaining('https://wa.me/?text='))
     })
 })

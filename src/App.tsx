@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppHeader } from './components/AppHeader'
-import { FilterBar } from './components/FilterBar'
+import { AppHeader, type AppView } from './components/AppHeader'
 import { AeOverview } from './components/AeOverview'
 import { HospitalMap } from './components/HospitalMap'
 import { HospitalCard } from './components/HospitalCard'
-import { HospitalTable } from './components/HospitalTable'
+import { CitywidePulse } from './components/CitywidePulse'
+import { TriageSelector } from './components/TriageSelector'
+import { DecisionHero } from './components/DecisionHero'
+import { AlternativesPanel } from './components/AlternativesPanel'
 import { CLUSTER_ORDER, CLUSTER_NAME_ZH_HK } from './constants/hospitalMeta'
 import { getLabels } from './constants/labels'
 import { TRIAGE_KEYS } from './constants/triage'
@@ -13,6 +15,8 @@ import type { HospitalWaitingTime, TriageCategory } from './types/ae'
 import { haversineDistanceKm } from './utils/distance'
 import { localizeWaitTimeText } from './utils/localizeWaitTime'
 import { sortHospitals, type SortMode } from './utils/sort'
+import { computeHospitalDecisions } from './utils/decisionEngine'
+import { getHospitalTrend, recordTrendSnapshot, type TrendSnapshot } from './utils/trendHistory'
 import { Icon } from './components/Icon'
 import { Snackbar, type SnackbarType } from './components/Snackbar'
 
@@ -20,20 +24,37 @@ import { useSettings } from './hooks/useSettings'
 import { useLocation } from './hooks/useLocation'
 import { useWaitingTimes } from './hooks/useWaitingTimes'
 
-type AppView = 'wait-times' | 'overview' | 'map'
-
 function App() {
-  const { languageMode, isDark, toggleLanguageMode } = useSettings()
+  const {
+    languageMode,
+    isDark,
+    pinnedHospitals,
+    toggleLanguageMode,
+    toggleThemeMode,
+    togglePinnedHospital,
+  } = useSettings()
   const { userLocation, locationStatus, handleUseMyLocation, handleClearLocation } = useLocation()
-  const { hospitals, loading, isRefreshing, error, refreshError, isStale, isSourceStale, countdown, sourceUpdateTime, loadData } = useWaitingTimes()
+  const {
+    hospitals,
+    loading,
+    isRefreshing,
+    error,
+    refreshError,
+    isStale,
+    isSourceStale,
+    countdown,
+    sourceUpdateTime,
+    loadData,
+  } = useWaitingTimes()
 
   const [searchValue, setSearchValue] = useState('')
   const [selectedCluster, setSelectedCluster] = useState('')
   const [selectedTriageCategory, setSelectedTriageCategory] = useState<TriageCategory>('III')
-  const [sortMode, setSortMode] = useState<SortMode>('waiting')
+  const [sortMode, setSortMode] = useState<SortMode>('fastest')
   const [activeView, setActiveView] = useState<AppView>('wait-times')
   const [expandedHospitalName, setExpandedHospitalName] = useState<string | null>(null)
-  const [isLegendExpanded, setIsLegendExpanded] = useState(false)
+  const [highlightedHospitalName, setHighlightedHospitalName] = useState<string | null>(null)
+  const [trendSnapshots, setTrendSnapshots] = useState<TrendSnapshot[]>([])
   const [isMobileFilterSheetOpen, setIsMobileFilterSheetOpen] = useState(false)
   const [isMobileSortSheetOpen, setIsMobileSortSheetOpen] = useState(false)
   const [showScrollTop, setShowScrollTop] = useState(false)
@@ -41,26 +62,36 @@ function App() {
   const [snackVisible, setSnackVisible] = useState(false)
   const [snackMessage, setSnackMessage] = useState('')
   const [snackType, setSnackType] = useState<SnackbarType>('info')
+
   const prevHospitalCountRef = useRef(0)
-  
   const hasTrackedPageViewRef = useRef(false)
   const hadSearchValueRef = useRef(false)
-  const filterSheetTitleId = 'mobile-filter-sheet-title'
-  const sortSheetTitleId = 'mobile-sort-sheet-title'
-  const filterSheetCloseButtonRef = useRef<HTMLButtonElement | null>(null)
-  const sortSheetCloseButtonRef = useRef<HTMLButtonElement | null>(null)
-  const lastFocusedElementBeforeSheetRef = useRef<HTMLElement | null>(null)
+
+  const isZh = languageMode === 'zh-HK'
+  const labels = useMemo(() => getLabels(languageMode), [languageMode])
+
+  // Record live snapshots into localStorage for real sparklines & velocity trends
+  useEffect(() => {
+    if (hospitals.length > 0) {
+      const updated = recordTrendSnapshot(hospitals)
+      setTrendSnapshots(updated)
+    }
+  }, [hospitals])
+
+  useEffect(() => {
+    if (hasTrackedPageViewRef.current) return
+    hasTrackedPageViewRef.current = true
+    void trackEvent('app_page_view')
+  }, [])
 
   const handleSortModeChange = useCallback((mode: SortMode) => {
     setSortMode((previousMode) => {
       if (previousMode !== mode) {
         void trackEvent('sort_mode_changed', { mode })
       }
-
       return mode
     })
   }, [])
-
 
   const handleViewChange = useCallback((nextView: AppView) => {
     setActiveView(nextView)
@@ -70,7 +101,6 @@ function App() {
     }
   }, [])
 
-
   const handleClusterChange = useCallback((value: string) => {
     setSelectedCluster((previousValue) => {
       if (previousValue !== value) {
@@ -79,7 +109,6 @@ function App() {
           to: value || 'all',
         })
       }
-
       return value
     })
   }, [])
@@ -92,7 +121,6 @@ function App() {
           to: value,
         })
       }
-
       return value
     })
   }, [])
@@ -100,40 +128,44 @@ function App() {
   const handleSearchChange = useCallback((value: string) => {
     const trimmed = value.trim()
     const hasSearchNow = trimmed.length > 0
-
     if (!hadSearchValueRef.current && hasSearchNow) {
       void trackEvent('search_started', { queryLength: trimmed.length })
     }
-
     if (hadSearchValueRef.current && !hasSearchNow) {
       void trackEvent('search_cleared')
     }
-
     hadSearchValueRef.current = hasSearchNow
     setSearchValue(value)
   }, [])
 
-
-  useEffect(() => {
-    if (hasTrackedPageViewRef.current) {
-      return
+  // Keep canonical English hospitalName mapping so pinning & trend history stay stable across EN / 繁 switches
+  const canonicalNameByDisplay = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const h of hospitals) {
+      const zhName = h.details.localized?.['zh-HK']?.hospitalName
+      map.set(h.hospitalName, h.hospitalName)
+      if (zhName) {
+        map.set(zhName, h.hospitalName)
+      }
     }
-
-    hasTrackedPageViewRef.current = true
-    void trackEvent('app_page_view')
-  }, [])
-
+    return map
+  }, [hospitals])
 
   const displayHospitals = useMemo(() => {
-    if (languageMode !== 'zh-HK') {
-      return hospitals
-    }
+    const withDistance = hospitals.map((hospital) => {
+      const distanceKm =
+        userLocation && hospital.details.location
+          ? haversineDistanceKm(userLocation, hospital.details.location)
+          : null
 
-    return hospitals.map((hospital) => {
+      if (languageMode !== 'zh-HK') {
+        return { ...hospital, distanceKm }
+      }
+
       const localized = hospital.details.localized?.['zh-HK']
-
       return {
         ...hospital,
+        distanceKm,
         hospitalName: localized?.hospitalName ?? hospital.hospitalName,
         details: {
           ...hospital.details,
@@ -145,13 +177,23 @@ function App() {
           accumulator[category] = {
             ...original,
             waitingTimeText: localizeWaitTimeText(original.waitingTimeText, languageMode),
-            upperBoundText: original.upperBoundText ? localizeWaitTimeText(original.upperBoundText, languageMode) : undefined,
+            upperBoundText: original.upperBoundText
+              ? localizeWaitTimeText(original.upperBoundText, languageMode)
+              : undefined,
           }
           return accumulator
         }, { ...hospital.triage }),
       }
     })
-  }, [hospitals, languageMode])
+
+    return withDistance
+  }, [hospitals, languageMode, userLocation])
+
+  // Decision Engine + Citywide Pulse computed across all hospitals
+  const decision = useMemo(
+    () => computeHospitalDecisions(displayHospitals, selectedTriageCategory),
+    [displayHospitals, selectedTriageCategory],
+  )
 
   const availableClusters = useMemo(() => {
     const unique = new Set(
@@ -159,75 +201,49 @@ function App() {
         .map((hospital) => hospital.details.cluster)
         .filter((cluster): cluster is string => typeof cluster === 'string' && cluster.trim().length > 0),
     )
-
     const knownOrder = CLUSTER_ORDER.filter((cluster) => unique.has(cluster))
     const remaining = [...unique]
       .filter((cluster) => !CLUSTER_ORDER.includes(cluster as (typeof CLUSTER_ORDER)[number]))
       .sort((left, right) => left.localeCompare(right))
-
     return [...knownOrder, ...remaining]
   }, [displayHospitals])
 
   const visibleHospitals = useMemo(() => {
     const query = searchValue.trim().toLowerCase()
-
     const filtered = displayHospitals.filter((hospital) => {
-      const matchesName = hospital.hospitalName.toLowerCase().includes(query)
+      const matchesName =
+        hospital.hospitalName.toLowerCase().includes(query) ||
+        hospital.details.district.toLowerCase().includes(query)
       const matchesCluster = selectedCluster ? hospital.details.cluster === selectedCluster : true
       return matchesName && matchesCluster
     })
 
-    const withDistance = filtered.map((hospital) => {
-      const distanceKm = userLocation && hospital.details.location ? haversineDistanceKm(userLocation, hospital.details.location) : null
-
-      return {
-        ...hospital,
-        distanceKm,
-      }
-    })
-
-    return sortHospitals(withDistance, sortMode, selectedTriageCategory, userLocation)
+    return sortHospitals(filtered, sortMode, selectedTriageCategory, userLocation)
   }, [displayHospitals, searchValue, selectedCluster, sortMode, selectedTriageCategory, userLocation])
 
-  const groupedHospitals = useMemo(() => {
-    const byCluster = new Map<string, HospitalWaitingTime[]>()
-
-    visibleHospitals.forEach((hospital) => {
-      const cluster = hospital.details.cluster
-      const list = byCluster.get(cluster) ?? []
-      list.push(hospital)
-      byCluster.set(cluster, list)
+  const pinnedList = useMemo(() => {
+    if (pinnedHospitals.length === 0) return []
+    return visibleHospitals.filter((h) => {
+      const canonical = canonicalNameByDisplay.get(h.hospitalName) ?? h.hospitalName
+      return pinnedHospitals.includes(canonical)
     })
-
-    const orderedClusters = [...availableClusters, ...byCluster.keys()].filter(
-      (cluster, index, array) => array.indexOf(cluster) === index,
-    )
-
-    return orderedClusters
-      .map((cluster) => ({
-        cluster,
-        displayCluster: languageMode === 'zh-HK' ? (CLUSTER_NAME_ZH_HK[cluster] ?? cluster) : cluster,
-        hospitals: byCluster.get(cluster) ?? [],
-      }))
-      .filter((group) => group.hospitals.length > 0)
-  }, [availableClusters, languageMode, visibleHospitals])
+  }, [visibleHospitals, pinnedHospitals, canonicalNameByDisplay])
 
   const hasActiveFilters = searchValue.trim().length > 0 || selectedCluster.length > 0
   const isNearestSortAvailable = userLocation !== null && locationStatus === 'ready'
-
-  const labels = useMemo(() => getLabels(languageMode), [languageMode])
 
   const clusterOptions = useMemo(
     () =>
       availableClusters.map((cluster) => ({
         value: cluster,
-        label: languageMode === 'zh-HK' ? (CLUSTER_NAME_ZH_HK[cluster] ?? cluster) : cluster,
+        label: languageMode === 'zh-HK' ? CLUSTER_NAME_ZH_HK[cluster] ?? cluster : cluster,
       })),
     [availableClusters, languageMode],
   )
 
   const handleToggleExpanded = useCallback((hospitalName: string) => {
     setExpandedHospitalName((currentValue) => (currentValue === hospitalName ? null : hospitalName))
+    setHighlightedHospitalName(hospitalName)
   }, [])
 
   const handleClearFilters = useCallback(() => {
@@ -237,141 +253,9 @@ function App() {
 
   useEffect(() => {
     if (sortMode === 'nearest' && !isNearestSortAvailable) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSortMode('waiting')
+      setSortMode('fastest')
     }
   }, [isNearestSortAvailable, sortMode])
-
-  useEffect(() => {
-    if (!isNearestSortAvailable && isMobileSortSheetOpen && sortMode === 'nearest') {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsMobileSortSheetOpen(false)
-    }
-  }, [isMobileSortSheetOpen, isNearestSortAvailable, sortMode])
-
-  useEffect(() => {
-    if (sortMode === 'nearest') {
-      void trackEvent('nearest_sort_used', { hasLocation: isNearestSortAvailable })
-    }
-  }, [isNearestSortAvailable, sortMode])
-
-  const locationStatusMessage = useMemo(() => {
-    switch (locationStatus) {
-      case 'locating':
-        return labels.locating
-      case 'ready':
-        return labels.locationReady
-      case 'unsupported':
-        return labels.locationNotSupported
-      case 'denied':
-        return labels.locationPermissionDenied
-      case 'error':
-        return labels.locationFailed
-      default:
-        return null
-    }
-  }, [labels, locationStatus])
-
-  const mobileSortLabel = useMemo(() => {
-    if (sortMode === 'name') {
-      return labels.sortAZ
-    }
-
-    if (sortMode === 'nearest') {
-      return labels.sortNearest
-    }
-
-    return labels.sortWaiting
-  }, [labels.sortAZ, labels.sortNearest, labels.sortWaiting, sortMode])
-
-  const applyMobileSortMode = useCallback(
-    (mode: SortMode) => {
-      handleSortModeChange(mode)
-      setIsMobileSortSheetOpen(false)
-    },
-    [handleSortModeChange],
-  )
-
-  const activeClusterLabel = useMemo(() => {
-    if (!selectedCluster) {
-      return labels.filter.allClusters
-    }
-
-    return languageMode === 'zh-HK' ? (CLUSTER_NAME_ZH_HK[selectedCluster] ?? selectedCluster) : selectedCluster
-  }, [languageMode, labels.filter.allClusters, selectedCluster])
-
-  const hasMobileOverlayOpen = isMobileFilterSheetOpen || isMobileSortSheetOpen
-  const waitSemanticsHint =
-    languageMode === 'zh-HK'
-      ? '一半輪候病人能在以下時間內就診，大部份人可於括號內顯示的時間就診。'
-      : 'Half of waiting patients can be seen within the following time, and most can be seen within the time shown in brackets.'
-  const shouldShowLocationPrompt = locationStatus === 'idle' && userLocation === null
-
-  const locationControls = (userLocation !== null || locationStatus !== 'idle') && (
-    <div className="mt-2 flex flex-wrap items-center gap-2 border border-m3-outline-variant p-3 text-sm md:gap-2 md:p-2.5 md:text-sm text-m3-on-surface-variant">
-      {userLocation === null && (
-        <button
-          type="button"
-          onClick={() => void handleUseMyLocation()}
-          disabled={locationStatus === 'locating'}
-          className="inline-flex min-h-11 cursor-pointer items-center bg-m3-primary px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-m3-on-primary transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface md:min-h-0 md:px-2.5 md:py-1.5"
-        >
-          <Icon name="map-pin" className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.5} />
-          {locationStatus === 'locating' ? labels.locating : labels.useMyLocation}
-        </button>
-      )}
-
-      {userLocation && (
-        <button
-          type="button"
-          onClick={handleClearLocation}
-          className="inline-flex min-h-11 cursor-pointer items-center border border-m3-outline px-3.5 py-2 text-xs font-medium text-m3-on-surface-variant transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface md:min-h-0 md:px-2.5 md:py-1.5"
-        >
-          {labels.clearLocation}
-        </button>
-      )}
-
-      {locationStatusMessage && <span>{locationStatusMessage}</span>}
-      <span className="text-m3-on-surface-variant/60">{labels.distanceEstimateHint}</span>
-    </div>
-  )
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setExpandedHospitalName(null)
-  }, [selectedCluster, selectedTriageCategory, searchValue])
-
-
-
-  useEffect(() => {
-    if (!isMobileFilterSheetOpen) {
-      return
-    }
-
-    lastFocusedElementBeforeSheetRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    filterSheetCloseButtonRef.current?.focus()
-  }, [isMobileFilterSheetOpen])
-
-  useEffect(() => {
-    if (!isMobileSortSheetOpen) {
-      return
-    }
-
-    lastFocusedElementBeforeSheetRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    sortSheetCloseButtonRef.current?.focus()
-  }, [isMobileSortSheetOpen])
-
-  useEffect(() => {
-    if (hasMobileOverlayOpen) {
-      document.body.style.overflow = 'hidden'
-      return () => {
-        document.body.style.overflow = ''
-      }
-    }
-
-    document.body.style.overflow = ''
-    lastFocusedElementBeforeSheetRef.current?.focus()
-  }, [hasMobileOverlayOpen])
 
   useEffect(() => {
     const handleScroll = () => setShowScrollTop(window.scrollY > 400)
@@ -382,9 +266,8 @@ function App() {
   useEffect(() => {
     const currentCount = hospitals.length
     if (prevHospitalCountRef.current > 0 && currentCount > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRefreshPulse(true)
-      const timer = setTimeout(() => setRefreshPulse(false), 1500)
+      const timer = setTimeout(() => setRefreshPulse(false), 1200)
       return () => clearTimeout(timer)
     }
     prevHospitalCountRef.current = currentCount
@@ -416,214 +299,362 @@ function App() {
 
   const handleSnackDismiss = useCallback(() => setSnackVisible(false), [])
 
+  const sortLabelMap: Record<SortMode, string> = {
+    fastest: isZh ? '最快見醫生' : 'Time-to-Doctor',
+    waiting: labels.sortWaiting,
+    nearest: labels.sortNearest,
+    name: labels.sortAZ,
+  }
+
+  const activeClusterLabel = selectedCluster
+    ? languageMode === 'zh-HK'
+      ? CLUSTER_NAME_ZH_HK[selectedCluster] ?? selectedCluster
+      : selectedCluster
+    : labels.filter.allClusters
+
+  const hasMobileOverlayOpen = isMobileFilterSheetOpen || isMobileSortSheetOpen
+  const shouldHighlightAlternatives =
+    selectedTriageCategory === 'IV_V' || (decision.citywide.medianWaitMinutes ?? 0) >= 180
+
+  const renderHospitalCard = (hospital: HospitalWaitingTime) => {
+    const canonical = canonicalNameByDisplay.get(hospital.hospitalName) ?? hospital.hospitalName
+    const metrics = decision.metricsByHospital.get(hospital.hospitalName)
+    const trend = getHospitalTrend(
+      trendSnapshots,
+      canonical,
+      selectedTriageCategory,
+      hospital.triage[selectedTriageCategory].waitingMinutes,
+    )
+
+    return (
+      <HospitalCard
+        key={hospital.hospitalName}
+        isDark={isDark}
+        labels={labels.hospitalCard}
+        languageMode={languageMode}
+        hospital={hospital}
+        selectedCategory={selectedTriageCategory}
+        isExpanded={expandedHospitalName === hospital.hospitalName}
+        isHighlighted={highlightedHospitalName === hospital.hospitalName}
+        isBest={decision.bestHospital?.hospitalName === hospital.hospitalName}
+        isPinned={pinnedHospitals.includes(canonical)}
+        metrics={metrics}
+        trend={trend}
+        onToggleExpanded={() => handleToggleExpanded(hospital.hospitalName)}
+        onTogglePinned={() => togglePinnedHospital(canonical)}
+        onHoverChange={(hovering) => {
+          if (hovering) setHighlightedHospitalName(hospital.hospitalName)
+        }}
+      />
+    )
+  }
+
   return (
-    <div className={`relative overflow-x-clip pb-28 md:pb-10 text-m3-on-surface ${refreshPulse ? 'refresh-pulse' : ''}`}>
-      <main className="mx-auto min-h-screen w-full max-w-6xl space-y-4 px-4 py-4 md:space-y-5 md:px-6 md:py-6 lg:px-8">
-        <div className="sticky top-0 z-30 bg-m3-surface -mx-4 -mt-4 px-4 pt-4 pb-2 md:-mx-6 md:-mt-6 md:px-6 md:pt-6 lg:-mx-8 lg:px-8">
-          <AppHeader
-            labels={labels}
-            languageMode={languageMode}
-            loading={loading}
-            isRefreshing={isRefreshing}
-            activeView={activeView}
-            isLegendExpanded={isLegendExpanded}
-            sourceUpdateTime={sourceUpdateTime}
-            countdownSeconds={countdown}
-            isStale={isStale}
-            waitSemanticsHint={waitSemanticsHint}
-            toggleLanguageMode={toggleLanguageMode}
-            loadData={loadData}
-            handleViewChange={handleViewChange}
-            setIsLegendExpanded={setIsLegendExpanded}
-          />
+    <div className={`min-h-[100dvh] pb-24 md:pb-8 ${refreshPulse ? 'refresh-pulse' : ''}`}>
+      <div className="sticky top-0 z-30">
+        <AppHeader
+          labels={labels}
+          languageMode={languageMode}
+          isDark={isDark}
+          loading={loading}
+          isRefreshing={isRefreshing}
+          activeView={activeView}
+          sourceUpdateTime={sourceUpdateTime}
+          countdownSeconds={countdown}
+          isStale={isStale}
+          toggleLanguageMode={toggleLanguageMode}
+          toggleThemeMode={toggleThemeMode}
+          loadData={loadData}
+          handleViewChange={handleViewChange}
+        />
+      </div>
 
-        {(activeView === 'wait-times' || activeView === 'map') && (
-          <div className="hidden md:block border-t border-m3-outline-variant">
-            <FilterBar
-              labels={{
-                searchPlaceholder: labels.filter.searchPlaceholder,
-                allClusters: labels.filter.allClusters,
-              }}
-              searchValue={searchValue}
-              onSearchChange={handleSearchChange}
-              selectedTriageCategory={selectedTriageCategory}
-              onTriageCategoryChange={handleTriageCategoryChange}
-              clusterOptions={clusterOptions}
-              selectedCluster={selectedCluster}
-              onClusterChange={handleClusterChange}
-            />
-            {locationControls}
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-4 md:px-6 md:py-5">
+        {activeView === 'overview' && (
+          <div className="mx-auto max-w-4xl">
+            <AeOverview labels={labels.overview} />
           </div>
         )}
-        </div>
-
-        {activeView === 'wait-times' && (
-          <>
-        {shouldShowLocationPrompt && (
-          <section
-            className="border border-m3-outline-variant p-3 md:p-4"
-            aria-live="polite"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-m3-on-surface-variant md:text-base">
-                {labels.sortNearest} &bull; {labels.distanceEstimateHint}
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleUseMyLocation()}
-                className="inline-flex min-h-11 items-center bg-m3-primary px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-m3-on-primary transition-colors duration-200 hover:bg-m3-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-              >
-                <Icon name="map-pin" className="mr-2 h-3.5 w-3.5" strokeWidth={2.5} />
-                {labels.useMyLocation}
-              </button>
-            </div>
-          </section>
-        )}
-
-        <section className="space-y-3 md:hidden">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center border border-m3-outline-variant bg-m3-surface-container px-3 py-1.5 text-[11px] font-medium tracking-wide text-m3-on-surface-variant">
-              {labels.triageCategoryLabels[selectedTriageCategory]}
-            </span>
-            <span className="inline-flex items-center border border-m3-outline-variant bg-m3-surface-container px-3 py-1.5 text-[11px] font-medium tracking-wide text-m3-on-surface-variant">
-              {activeClusterLabel}
-            </span>
-            <span className="inline-flex items-center border border-m3-outline-variant bg-m3-surface-container px-3 py-1.5 text-[11px] font-medium tracking-wide text-m3-on-surface-variant">
-              {mobileSortLabel}
-            </span>
-          </div>
-
-          {loading &&
-            Array.from({ length: 3 }).map((_, index) => (
-              <div
-                key={index}
-                className="animate-pulse border border-m3-outline-variant p-4 motion-reduce:animate-none"
-              >
-                <div className="h-3 w-2/3 bg-m3-surface-container-high" />
-                <div className="mt-3 h-5 w-1/3 bg-m3-surface-container-high" />
-                <div className="mt-2 h-2.5 w-1/4 bg-m3-surface-container" />
-              </div>
-            ))}
-
-          {!loading && error && (
-            <p className="border border-m3-error/50 p-4 text-sm text-m3-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          {!loading && !error && hospitals.length === 0 && (
-            <p className="p-4 text-sm text-m3-on-surface-variant">{labels.noDataFromSource}</p>
-          )}
-
-          {!loading && !error && hospitals.length > 0 && groupedHospitals.length === 0 && (
-            <div className="space-y-3 p-4 text-sm text-m3-on-surface-variant">
-              <p>{hasActiveFilters ? labels.noMatch : labels.noHospitals}</p>
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  className="inline-flex cursor-pointer items-center border border-m3-outline px-3 py-1.5 text-xs font-medium text-m3-on-surface-variant transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-                >
-                  {labels.clearFilters}
-                </button>
-              )}
-            </div>
-          )}
-
-          {!loading &&
-            groupedHospitals.map((group) => (
-              <section key={group.cluster} className="space-y-2">
-                <h2 className="border-l-[3px] border-l-m3-primary bg-m3-surface-container/50 px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.15em] text-m3-on-surface-variant">
-                  {group.displayCluster} ({group.hospitals.length})
-                </h2>
-                <div className="space-y-2">
-                  {group.hospitals.map((hospital) => (
-                    <HospitalCard
-                      isDark={isDark}
-                      labels={labels.hospitalCard}
-                      languageMode={languageMode}
-                      key={hospital.hospitalName}
-                      hospital={hospital}
-                      selectedCategory={selectedTriageCategory}
-                      isExpanded={expandedHospitalName === hospital.hospitalName}
-                      onToggleExpanded={() => handleToggleExpanded(hospital.hospitalName)}
-                    />
-                  ))}
-                </div>
-              </section>
-              ))}
-            </section>
-            </>
-            )}
-
-        {activeView === 'overview' && <AeOverview labels={labels.overview} />}
 
         {activeView === 'map' && (
-          <HospitalMap
-            hospitals={visibleHospitals}
-            selectedTriageCategory={selectedTriageCategory}
-            userLocation={userLocation}
-            locationStatus={locationStatus}
-            loading={loading}
-            error={error}
-            labels={labels}
-            languageMode={languageMode}
-          />
-        )}
-
-        {activeView === 'wait-times' && loading && (
-          <section
-            className="hidden animate-pulse space-y-2 border border-m3-outline-variant p-3 motion-reduce:animate-none md:block"
-            aria-hidden
-          >
-            <div className="h-8 w-72 bg-m3-surface-container-high" />
-            {Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="h-10 bg-m3-surface-container" />
-            ))}
-          </section>
-        )}
-
-        {activeView === 'wait-times' && !loading && !error && groupedHospitals.length > 0 && (
-          <HospitalTable
-            isDark={isDark}
-            labels={labels.hospitalTable}
-            languageMode={languageMode}
-            triageCategoryLabels={labels.triageCategoryLabels}
-            groups={groupedHospitals}
-            sortMode={sortMode}
-            onSortModeChange={handleSortModeChange}
-            isNearestSortAvailable={isNearestSortAvailable}
-            selectedCategory={selectedTriageCategory}
-            expandedHospitalName={expandedHospitalName}
-            onToggleExpanded={handleToggleExpanded}
-          />
-        )}
-
-        {activeView === 'wait-times' && !loading && !error && hospitals.length > 0 && groupedHospitals.length === 0 && (
-          <div className="hidden space-y-3 border border-m3-outline-variant p-4 text-sm text-m3-on-surface-variant md:block">
-            <p>{hasActiveFilters ? labels.noMatch : labels.noHospitals}</p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={handleClearFilters}
-                className="inline-flex cursor-pointer items-center border border-m3-outline px-3 py-1.5 text-xs font-medium text-m3-on-surface-variant transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-              >
-                {labels.clearFilters}
-              </button>
-            )}
+          <div className="space-y-3">
+            <TriageSelector
+              selectedCategory={selectedTriageCategory}
+              onSelectCategory={handleTriageCategoryChange}
+              languageMode={languageMode}
+            />
+            <div className="h-[calc(100dvh-230px)] min-h-[460px]">
+              <HospitalMap
+                hospitals={visibleHospitals}
+                selectedTriageCategory={selectedTriageCategory}
+                userLocation={userLocation}
+                locationStatus={locationStatus}
+                loading={loading}
+                error={error}
+                labels={labels}
+                languageMode={languageMode}
+                isDark={isDark}
+                highlightedHospitalName={highlightedHospitalName}
+                bestHospitalName={decision.bestHospital?.hospitalName ?? null}
+                onSelectHospital={(name) => setHighlightedHospitalName(name)}
+                fillHeight
+              />
+            </div>
           </div>
         )}
 
-        {activeView === 'wait-times' && !loading && error && hospitals.length === 0 && (
-          <p className="hidden border border-m3-error/50 p-4 text-sm text-m3-error md:block" role="alert">
-            {error}
-          </p>
+        {activeView === 'wait-times' && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            {/* LEFT: Decision Rail */}
+            <div className="space-y-4 lg:col-span-7">
+              {/* 1. Plain-Language Triage Selector + 999 Red-Flag Banner */}
+              <TriageSelector
+                selectedCategory={selectedTriageCategory}
+                onSelectCategory={handleTriageCategoryChange}
+                languageMode={languageMode}
+              />
+
+              {/* 2. Hero Time-to-Doctor Recommendation Card */}
+              <DecisionHero
+                recommendation={decision}
+                selectedCategory={selectedTriageCategory}
+                languageMode={languageMode}
+                hasUserLocation={isNearestSortAvailable}
+                locationStatus={locationStatus}
+                onUseMyLocation={() => void handleUseMyLocation()}
+                onFocusHospital={(hospital) => {
+                  setExpandedHospitalName(hospital.hospitalName)
+                  setHighlightedHospitalName(hospital.hospitalName)
+                }}
+                loading={loading}
+              />
+
+              {/* Fallback prominent GPS prompt when hospitals haven't loaded yet */}
+              {!isNearestSortAvailable && (!decision.bestHospital || loading) && (
+                <section className="instrument-card flex flex-wrap items-center justify-between gap-3 p-3.5">
+                  <p className="text-xs font-medium text-[var(--ink-secondary)]">
+                    {isZh
+                      ? '開啟定位以計算各醫院車程連輪候總時間。'
+                      : 'Enable location to rank hospitals by total travel + waiting time.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleUseMyLocation()}
+                    disabled={locationStatus === 'locating'}
+                    className="tactile-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 bg-m3-primary px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50"
+                  >
+                    <Icon name="map-pin" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    {locationStatus === 'locating' ? labels.locating : labels.useMyLocation}
+                  </button>
+                </section>
+              )}
+
+              {/* Active GPS strip */}
+              {(userLocation !== null || (locationStatus !== 'idle' && locationStatus !== 'locating')) && (
+                <div className="instrument-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs text-[var(--ink-secondary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name="map-pin" className="h-3.5 w-3.5 text-[var(--accent-signal)]" />
+                    {locationStatus === 'ready'
+                      ? isZh
+                        ? '已啟用 GPS，已自動計算預計車程 + 輪候總時間'
+                        : 'GPS active — ranking by estimated travel + wait time'
+                      : locationStatus === 'denied'
+                        ? labels.locationPermissionDenied
+                        : locationStatus === 'unsupported'
+                          ? labels.locationNotSupported
+                          : labels.locationFailed}
+                  </span>
+                  {userLocation && (
+                    <button
+                      type="button"
+                      onClick={handleClearLocation}
+                      className="cursor-pointer font-mono text-[11px] font-bold underline hover:text-[var(--ink-primary)]"
+                    >
+                      {labels.clearLocation}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* 3. Citywide Emergency Pulse Telemetry */}
+              <CitywidePulse
+                stats={decision.citywide}
+                languageMode={languageMode}
+                loading={loading}
+              />
+
+              {/* 4. Compact Filter & Sort Instrument Bar (Desktop) */}
+              <section className="instrument-card hidden flex-wrap items-center gap-2.5 p-3 md:flex">
+                <div className="relative flex-1 min-w-[180px]">
+                  <input
+                    type="text"
+                    value={searchValue}
+                    onChange={(event) => handleSearchChange(event.target.value)}
+                    placeholder={isZh ? '搜尋醫院或地區（如：瑪麗、沙田）' : 'Search hospital or district...'}
+                    className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 pr-8 text-xs font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus-visible:border-[var(--border-strong)] focus-visible:outline-none"
+                  />
+                  {searchValue && (
+                    <button
+                      type="button"
+                      onClick={() => handleSearchChange('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    >
+                      <Icon name="close" className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {clusterOptions.length > 0 && (
+                  <select
+                    value={selectedCluster}
+                    onChange={(event) => handleClusterChange(event.target.value)}
+                    aria-label={labels.filter.cluster}
+                    className="cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] focus-visible:border-[var(--border-strong)] focus-visible:outline-none"
+                  >
+                    <option value="">{labels.filter.allClusters}</option>
+                    {clusterOptions.map((cluster) => (
+                      <option key={cluster.value} value={cluster.value}>
+                        {cluster.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="flex items-center border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  {(['fastest', 'waiting', 'nearest', 'name'] as const).map((mode) => {
+                    const disabled = mode === 'nearest' && !isNearestSortAvailable
+                    const active = sortMode === mode
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleSortModeChange(mode)}
+                        className={`cursor-pointer px-2.5 py-1.5 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                          active
+                            ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {sortLabelMap[mode]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
+              {/* 5. Pinned Watchlist Strip */}
+              {pinnedList.length > 0 && (
+                <section className="space-y-2" aria-label={isZh ? '已置頂監察醫院' : 'Pinned watchlist'}>
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--accent-signal)]">
+                      {isZh ? `置頂監察 (${pinnedList.length})` : `WATCHLIST (${pinnedList.length})`}
+                    </h2>
+                  </div>
+                  <div className="space-y-2">
+                    {pinnedList.map((hospital) => renderHospitalCard(hospital))}
+                  </div>
+                </section>
+              )}
+
+              {/* 6. Ranked Hospital List */}
+              <section className="space-y-2" aria-label={isZh ? '全港急症室列表' : 'Ranked hospitals'}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+                    {isZh
+                      ? `全港公立急症室 (${visibleHospitals.length}) · ${sortLabelMap[sortMode]}`
+                      : `ALL PUBLIC A&E (${visibleHospitals.length}) · ${sortLabelMap[sortMode].toUpperCase()}`}
+                  </h2>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="cursor-pointer font-mono text-[11px] font-bold text-[var(--accent-signal)] underline"
+                    >
+                      {labels.clearFilters}
+                    </button>
+                  )}
+                </div>
+
+                {loading &&
+                  Array.from({ length: 4 }).map((_, index) => (
+                    <div key={index} className="instrument-card p-4 animate-pulse">
+                      <div className="h-4 w-1/2 bg-[var(--bg-surface-subtle)]" />
+                      <div className="mt-2 h-3 w-1/3 bg-[var(--bg-surface-subtle)]" />
+                    </div>
+                  ))}
+
+                {!loading && error && (
+                  <p className="border border-[var(--status-long)] bg-[var(--status-long-bg)] p-4 text-sm font-semibold text-[var(--status-long)]" role="alert">
+                    {error}
+                  </p>
+                )}
+
+                {!loading && !error && hospitals.length === 0 && (
+                  <p className="instrument-card p-4 text-sm text-[var(--ink-secondary)]">
+                    {labels.noDataFromSource}
+                  </p>
+                )}
+
+                {!loading && !error && hospitals.length > 0 && visibleHospitals.length === 0 && (
+                  <div className="instrument-card space-y-3 p-4 text-sm text-[var(--ink-secondary)]">
+                    <p>{hasActiveFilters ? labels.noMatch : labels.noHospitals}</p>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={handleClearFilters}
+                        className="cursor-pointer border border-[var(--border-strong)] px-3 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
+                      >
+                        {labels.clearFilters}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!loading && !error && visibleHospitals.length > 0 && (
+                  <div className="space-y-2">
+                    {visibleHospitals.map((hospital) => renderHospitalCard(hospital))}
+                  </div>
+                )}
+              </section>
+
+              {/* 7. "Skip A&E?" 24h Private Urgent Care Escape Hatch */}
+              <AlternativesPanel
+                languageMode={languageMode}
+                defaultOpen={shouldHighlightAlternatives}
+              />
+            </div>
+
+            {/* RIGHT: Persistent Sticky Live Map (Desktop Split-Canvas) */}
+            <aside className="hidden lg:sticky lg:top-[82px] lg:col-span-5 lg:block lg:h-[calc(100dvh-104px)]">
+              <HospitalMap
+                hospitals={visibleHospitals}
+                selectedTriageCategory={selectedTriageCategory}
+                userLocation={userLocation}
+                locationStatus={locationStatus}
+                loading={loading}
+                error={error}
+                labels={labels}
+                languageMode={languageMode}
+                isDark={isDark}
+                highlightedHospitalName={highlightedHospitalName}
+                bestHospitalName={decision.bestHospital?.hospitalName ?? null}
+                onSelectHospital={(name) => {
+                  setExpandedHospitalName(name)
+                  setHighlightedHospitalName(name)
+                }}
+                fillHeight
+              />
+            </aside>
+          </div>
         )}
       </main>
 
-      {activeView === 'wait-times' && hasMobileOverlayOpen && (
+      {/* Mobile Overlay Backdrop */}
+      {hasMobileOverlayOpen && (
         <div
-          className="fixed inset-0 z-20 bg-black/40 md:hidden"
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
           onClick={() => {
             setIsMobileFilterSheetOpen(false)
             setIsMobileSortSheetOpen(false)
@@ -632,155 +663,160 @@ function App() {
         />
       )}
 
-      {(activeView === 'wait-times' || activeView === 'map') && <div
-        className={`fixed inset-x-0 bottom-0 z-30 border-x border-t border-m3-outline-variant bg-m3-surface-container-low p-4 transition-transform duration-300 motion-reduce:transition-none md:hidden ${isMobileFilterSheetOpen ? 'translate-y-0' : 'translate-y-full'
+      {/* Mobile Filter Sheet */}
+      {activeView === 'wait-times' && (
+        <div
+          className={`fixed inset-x-0 bottom-0 z-40 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+            isMobileFilterSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={filterSheetTitleId}
-        aria-hidden={!isMobileFilterSheetOpen}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            setIsMobileFilterSheetOpen(false)
-          }
-        }}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <p id={filterSheetTitleId} className="text-xs font-medium tracking-wide text-m3-on-surface-variant">{labels.showFiltersSettings}</p>
-          <button
-            ref={filterSheetCloseButtonRef}
-            type="button"
-            onClick={() => setIsMobileFilterSheetOpen(false)}
-            className="border border-m3-outline px-3 py-1.5 text-xs font-medium text-m3-on-surface-variant transition-colors hover:bg-m3-surface-container-high"
-          >
-            {labels.hospitalTable.hide}
-          </button>
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!isMobileFilterSheetOpen}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+              {labels.showFiltersSettings}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsMobileFilterSheetOpen(false)}
+              className="border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--ink-primary)]"
+            >
+              {labels.hospitalTable.hide}
+            </button>
+          </div>
+          <div className="space-y-3">
+            <input
+              type="text"
+              value={searchValue}
+              onChange={(event) => handleSearchChange(event.target.value)}
+              placeholder={labels.filter.searchPlaceholder}
+              className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--ink-primary)]"
+            />
+            {clusterOptions.length > 0 && (
+              <select
+                value={selectedCluster}
+                onChange={(event) => handleClusterChange(event.target.value)}
+                className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--ink-primary)]"
+              >
+                <option value="">{labels.filter.allClusters}</option>
+                {clusterOptions.map((cluster) => (
+                  <option key={cluster.value} value={cluster.value}>
+                    {cluster.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
-        <div className="max-h-[70vh] overflow-y-auto space-y-2.5 pb-1">
-          <FilterBar
-            labels={{
-              searchPlaceholder: labels.filter.searchPlaceholder,
-              allClusters: labels.filter.allClusters,
-            }}
-            searchValue={searchValue}
-            onSearchChange={handleSearchChange}
-            selectedTriageCategory={selectedTriageCategory}
-            onTriageCategoryChange={handleTriageCategoryChange}
-            clusterOptions={clusterOptions}
-            selectedCluster={selectedCluster}
-            onClusterChange={handleClusterChange}
-          />
-          {locationControls}
-        </div>
-      </div>}
+      )}
 
-      {activeView === 'wait-times' && <div
-        className={`fixed inset-x-0 bottom-0 z-30 border-x border-t border-m3-outline-variant bg-m3-surface-container-low p-4 transition-transform duration-300 motion-reduce:transition-none md:hidden ${isMobileSortSheetOpen ? 'translate-y-0' : 'translate-y-full'
+      {/* Mobile Sort Sheet */}
+      {activeView === 'wait-times' && (
+        <div
+          className={`fixed inset-x-0 bottom-0 z-40 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+            isMobileSortSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={sortSheetTitleId}
-        aria-hidden={!isMobileSortSheetOpen}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            setIsMobileSortSheetOpen(false)
-          }
-        }}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <p id={sortSheetTitleId} className="text-xs font-medium tracking-wide text-m3-on-surface-variant">{labels.quickSort}</p>
-          <button
-            ref={sortSheetCloseButtonRef}
-            type="button"
-            onClick={() => setIsMobileSortSheetOpen(false)}
-            className="border border-m3-outline px-3 py-1.5 text-xs font-medium text-m3-on-surface-variant transition-colors hover:bg-m3-surface-container-high"
-          >
-            {labels.hospitalTable.hide}
-          </button>
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!isMobileSortSheetOpen}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+              {labels.quickSort}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsMobileSortSheetOpen(false)}
+              className="border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--ink-primary)]"
+            >
+              {labels.hospitalTable.hide}
+            </button>
+          </div>
+          <div className="grid gap-2">
+            {(['fastest', 'waiting', 'nearest', 'name'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                disabled={mode === 'nearest' && !isNearestSortAvailable}
+                onClick={() => {
+                  handleSortModeChange(mode)
+                  setIsMobileSortSheetOpen(false)
+                }}
+                className={`w-full border px-4 py-3 text-left text-sm font-bold disabled:opacity-40 ${
+                  sortMode === mode
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                    : 'border-[var(--border-subtle)] text-[var(--ink-primary)]'
+                }`}
+              >
+                {sortLabelMap[mode]}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="grid gap-2">
-          <button
-            type="button"
-            onClick={() => applyMobileSortMode('waiting')}
-            className={`w-full border px-4 py-3 text-left text-sm font-medium transition-colors ${sortMode === 'waiting'
-              ? 'border-m3-primary bg-m3-primary-container text-m3-on-primary-container'
-              : 'border-m3-outline-variant text-m3-on-surface hover:bg-m3-surface-container-high'
-              }`}
-          >
-            {labels.sortWaiting}
-          </button>
-          <button
-            type="button"
-            onClick={() => applyMobileSortMode('name')}
-            className={`w-full border px-4 py-3 text-left text-sm font-medium transition-colors ${sortMode === 'name'
-              ? 'border-m3-primary bg-m3-primary-container text-m3-on-primary-container'
-              : 'border-m3-outline-variant text-m3-on-surface hover:bg-m3-surface-container-high'
-              }`}
-          >
-            {labels.sortAZ}
-          </button>
-          <button
-            type="button"
-            onClick={() => applyMobileSortMode('nearest')}
-            disabled={!isNearestSortAvailable}
-            className={`w-full border px-4 py-3 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${sortMode === 'nearest'
-              ? 'border-m3-primary bg-m3-primary-container text-m3-on-primary-container'
-              : 'border-m3-outline-variant text-m3-on-surface hover:bg-m3-surface-container-high'
-              }`}
-          >
-            {labels.sortNearest}
-          </button>
-        </div>
-      </div>}
+      )}
 
-      {(activeView === 'wait-times' || activeView === 'map') && <div
-        className={`fixed inset-x-0 bottom-0 z-30 border-t border-m3-outline-variant bg-m3-surface-container-low px-4 pt-3 pb-8 transition-transform duration-300 motion-reduce:transition-none md:hidden ${hasMobileOverlayOpen ? 'translate-y-full' : 'translate-y-0'
+      {/* Mobile Bottom Action Bar */}
+      {(activeView === 'wait-times' || activeView === 'map') && (
+        <div
+          className={`fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 pt-2.5 pb-6 transition-transform duration-200 md:hidden ${
+            hasMobileOverlayOpen ? 'translate-y-full' : 'translate-y-0'
           }`}
-      >
-        <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            disabled={loading || isRefreshing}
-            className="min-h-12 min-w-[3.5rem] flex items-center justify-center border border-m3-outline text-m3-on-surface transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-            aria-label={labels.refreshNow}
-          >
-            <Icon name="refresh" className={`h-5 w-5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          </button>
-          {activeView === 'wait-times' && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsMobileFilterSheetOpen(false)
-              setIsMobileSortSheetOpen(true)
-            }}
-            className="flex-1 min-h-12 cursor-pointer border border-m3-outline px-3 py-1.5 text-left transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-          >
-            <div className="text-[9px] font-medium uppercase tracking-widest text-m3-on-surface-variant">{labels.quickSort}</div>
-            <div className="truncate text-xs font-medium text-m3-on-surface">{mobileSortLabel}</div>
-          </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setIsMobileSortSheetOpen(false)
-              setIsMobileFilterSheetOpen((value) => !value)
-            }}
-            className="flex-1 min-h-12 cursor-pointer border border-m3-outline px-3 py-1.5 text-left transition-colors duration-200 hover:bg-m3-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-m3-primary focus-visible:ring-offset-2 focus-visible:ring-offset-m3-surface"
-          >
-            <div className="text-[9px] font-medium uppercase tracking-widest text-m3-on-surface-variant">{labels.quickFilter}</div>
-            <div className="truncate text-xs font-medium text-m3-on-surface">{activeClusterLabel}</div>
-          </button>
+        >
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading || isRefreshing}
+              className="flex min-h-11 min-w-[3rem] items-center justify-center border border-[var(--border-strong)] text-[var(--ink-primary)]"
+              aria-label={labels.refreshNow}
+            >
+              <Icon name="refresh" className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+            {activeView === 'wait-times' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileFilterSheetOpen(false)
+                  setIsMobileSortSheetOpen(true)
+                }}
+                className="flex-1 min-h-11 border border-[var(--border-subtle)] px-3 py-1.5 text-left"
+              >
+                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                  {labels.quickSort}
+                </div>
+                <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
+                  {sortLabelMap[sortMode]}
+                </div>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSortSheetOpen(false)
+                setIsMobileFilterSheetOpen((value) => !value)
+              }}
+              className="flex-1 min-h-11 border border-[var(--border-subtle)] px-3 py-1.5 text-left"
+            >
+              <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                {labels.quickFilter}
+              </div>
+              <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
+                {activeClusterLabel}
+              </div>
+            </button>
+          </div>
         </div>
-      </div>}
+      )}
 
+      {/* Scroll to top */}
       {activeView === 'wait-times' && (
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Scroll to top"
-          className={`fixed bottom-24 right-4 z-40 flex h-10 w-10 items-center justify-center bg-m3-surface-container-high border border-m3-outline-variant text-m3-on-surface-variant transition-all duration-200 hover:bg-m3-surface-container-highest md:hidden ${
-            showScrollTop ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0 pointer-events-none'
+          className={`fixed bottom-24 right-4 z-40 flex h-10 w-10 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-all duration-200 md:hidden ${
+            showScrollTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
           }`}
         >
           <Icon name="chevron-down" className="h-4 w-4 -rotate-180" />
