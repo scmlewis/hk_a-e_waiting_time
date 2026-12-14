@@ -350,7 +350,7 @@ function App() {
   }
 
   return (
-    <div className={`min-h-[100dvh] pb-24 md:pb-8 ${refreshPulse ? 'refresh-pulse' : ''}`}>
+    <div className={`min-h-[100dvh] ${activeView === 'map' ? 'pb-0 md:pb-8' : 'pb-24 md:pb-8'} ${refreshPulse ? 'refresh-pulse' : ''}`}>
       <div className="sticky top-0 z-30">
         <AppHeader
           labels={labels}
@@ -377,13 +377,56 @@ function App() {
         )}
 
         {activeView === 'map' && (
-          <div className="space-y-3">
-            <TriageSelector
-              selectedCategory={selectedTriageCategory}
-              onSelectCategory={handleTriageCategoryChange}
-              languageMode={languageMode}
-            />
-            <div className="h-[calc(100dvh-350px)] min-h-[340px] max-h-[470px] md:h-[calc(100dvh-230px)] md:max-h-none">
+          <div className="-mx-4 -mt-4 flex flex-col md:mx-0 md:mt-0 md:space-y-3">
+            {/* Compact 1-row triage bar on mobile; full TriageSelector on desktop */}
+            <div className="hidden md:block">
+              <TriageSelector
+                selectedCategory={selectedTriageCategory}
+                onSelectCategory={handleTriageCategoryChange}
+                languageMode={languageMode}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 md:hidden" role="radiogroup" aria-label="Triage category">
+              {(
+                [
+                  { id: 'I', label: isZh ? 'I 危殆' : 'I Crit', dot: '#DC2626' },
+                  { id: 'II', label: isZh ? 'II 危急' : 'II Emerg', dot: '#EA580C' },
+                  { id: 'III', label: isZh ? 'III 緊急' : 'III Urg', dot: '#D97706' },
+                  { id: 'IV_V', label: isZh ? 'IV-V 非緊急' : 'IV–V Non', dot: '#0E7A4B' },
+                ] as const
+              ).map((cat) => {
+                const selected = selectedTriageCategory === cat.id
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => handleTriageCategoryChange(cat.id)}
+                    className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 border px-1.5 font-mono text-[11px] font-bold transition-colors ${
+                      selected
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: cat.dot }} />
+                    <span className="truncate">{cat.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {(selectedTriageCategory === 'I' || selectedTriageCategory === 'II') && (
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--accent-signal)] bg-[var(--accent-signal-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-signal-ink)] md:hidden">
+                <span className="truncate">{isZh ? '危急情況請即致電救護車' : 'Critical emergency? Call ambulance'}</span>
+                <a href="tel:999" className="shrink-0 bg-[var(--accent-signal)] px-2.5 py-1 font-mono text-[10px] text-white">
+                  999
+                </a>
+              </div>
+            )}
+
+            <div className="h-[calc(100dvh-182px)] min-h-[440px] md:h-[calc(100dvh-230px)]">
               <HospitalMap
                 hospitals={visibleHospitals}
                 selectedTriageCategory={selectedTriageCategory}
@@ -398,6 +441,11 @@ function App() {
                 bestHospitalName={decision.bestHospital?.hospitalName ?? null}
                 onSelectHospital={(name) => setHighlightedHospitalName(name)}
                 fillHeight
+                edgeToEdgeMobile
+                onOpenMobileFilter={() => setIsMobileFilterSheetOpen(true)}
+                activeFilterLabel={activeClusterLabel}
+                onRefresh={() => void loadData()}
+                isRefreshing={isRefreshing}
               />
             </div>
           </div>
@@ -654,7 +702,7 @@ function App() {
       {/* Mobile Overlay Backdrop */}
       {hasMobileOverlayOpen && (
         <div
-          className="fixed inset-0 z-[620] bg-black/50 md:hidden"
+          className="fixed inset-0 z-[1150] bg-black/50 md:hidden"
           onClick={() => {
             setIsMobileFilterSheetOpen(false)
             setIsMobileSortSheetOpen(false)
@@ -663,10 +711,10 @@ function App() {
         />
       )}
 
-      {/* Mobile Filter Sheet */}
-      {activeView === 'wait-times' && (
+      {/* Mobile Filter Sheet (works on both Decide and Map views) */}
+      {(activeView === 'wait-times' || activeView === 'map') && (
         <div
-          className={`fixed inset-x-0 bottom-0 z-[650] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+          className={`fixed inset-x-0 bottom-0 z-[1200] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
             isMobileFilterSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
           role="dialog"
@@ -714,7 +762,7 @@ function App() {
       {/* Mobile Sort Sheet */}
       {activeView === 'wait-times' && (
         <div
-          className={`fixed inset-x-0 bottom-0 z-[650] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
+          className={`fixed inset-x-0 bottom-0 z-[1200] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
             isMobileSortSheetOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
           role="dialog"
@@ -756,8 +804,8 @@ function App() {
         </div>
       )}
 
-      {/* Mobile Bottom Action Bar */}
-      {(activeView === 'wait-times' || activeView === 'map') && (
+      {/* Mobile Bottom Action Bar (Decide view only; Map mode uses compact floating controls) */}
+      {activeView === 'wait-times' && (
         <div
           className={`fixed inset-x-0 bottom-0 z-[600] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 pt-2.5 pb-6 transition-transform duration-200 md:hidden ${
             hasMobileOverlayOpen ? 'translate-y-full' : 'translate-y-0'

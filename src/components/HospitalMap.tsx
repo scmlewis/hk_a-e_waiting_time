@@ -26,6 +26,11 @@ interface HospitalMapProps {
   bestHospitalName?: string | null
   onSelectHospital?: (hospitalName: string) => void
   fillHeight?: boolean
+  edgeToEdgeMobile?: boolean
+  onOpenMobileFilter?: () => void
+  activeFilterLabel?: string
+  onRefresh?: () => void
+  isRefreshing?: boolean
 }
 
 const HK_CENTER: L.LatLngTuple = [22.34, 114.15]
@@ -71,6 +76,11 @@ export function HospitalMap({
   bestHospitalName = null,
   onSelectHospital,
   fillHeight = false,
+  edgeToEdgeMobile = false,
+  onOpenMobileFilter,
+  activeFilterLabel,
+  onRefresh,
+  isRefreshing = false,
 }: HospitalMapProps) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
@@ -81,7 +91,21 @@ export function HospitalMap({
   const [popupContainer, setPopupContainer] = useState<HTMLDivElement | null>(null)
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [mapReady, setMapReady] = useState(false)
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  )
   const hasFitInitialBoundsRef = useRef(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (event: MediaQueryListEvent) => setIsMobileViewport(event.matches)
+    setIsMobileViewport(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   const marked = hospitals.filter((h) => h.details.location)
   const selected = marked.find((h) => h.hospitalName === selectedName) ?? null
@@ -230,11 +254,12 @@ export function HospitalMap({
         marked.map((h) => [h.details.location!.lat, h.details.location!.lng] as L.LatLngTuple),
       )
       if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [34, 34], maxZoom: 11, animate: false })
+        const pad = isMobileViewport ? 24 : 34
+        map.fitBounds(bounds, { padding: [pad, pad], maxZoom: 11, animate: false })
         hasFitInitialBoundsRef.current = true
       }
     }
-  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName, mapReady, languageMode])
+  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName, mapReady, languageMode, isMobileViewport])
 
   // Sync user-location marker
   useEffect(() => {
@@ -279,7 +304,7 @@ export function HospitalMap({
     }
   }, [userLocation, locationStatus, mapReady])
 
-  // Sync popup
+  // Sync desktop Leaflet popup (on mobile, we use a spacious docked bottom card instead of an in-map popup)
   useEffect(() => {
     const map = mapInstanceRef.current
     if (!map || !mapReady) return
@@ -287,6 +312,10 @@ export function HospitalMap({
     map.closePopup()
     popupRef.current = null
     setPopupContainer(null)
+
+    if (isMobileViewport) {
+      return
+    }
 
     if (selected && selected.details.location) {
       const container = document.createElement('div')
@@ -310,7 +339,7 @@ export function HospitalMap({
       popupRef.current = popup
       setPopupContainer(container)
     }
-  }, [selected, mapReady])
+  }, [selected, mapReady, isMobileViewport])
 
   if (loading) {
     return (
@@ -334,15 +363,17 @@ export function HospitalMap({
   return (
     <div
       className={`relative ${
-        fillHeight ? 'h-full min-h-[520px]' : 'aspect-[4/3] min-h-[400px]'
-      } w-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface-subtle)] ${
+        fillHeight ? 'h-full min-h-[420px]' : 'aspect-[4/3] min-h-[400px]'
+      } w-full overflow-hidden ${
+        edgeToEdgeMobile ? 'border-y md:border' : 'border'
+      } border-[var(--border-strong)] bg-[var(--bg-surface-subtle)] ${
         isDark ? 'ae-map-dark' : 'ae-map-light'
       }`}
     >
       <div ref={mapRef} className="h-full w-full" role="img" aria-label={labels.viewMap} />
 
-      {/* Floating Legend Pill on Map */}
-      <div className="pointer-events-none absolute left-3 top-3 z-[400] flex flex-wrap items-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 font-mono text-[10px] text-[var(--ink-primary)] backdrop-blur-sm">
+      {/* Floating Legend Pill on Map (compact on mobile so it never crowds markers) */}
+      <div className="pointer-events-none absolute left-2.5 top-2.5 z-[400] hidden flex-wrap items-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 font-mono text-[10px] text-[var(--ink-primary)] backdrop-blur-sm sm:flex">
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-[var(--accent-signal)]" />
           {languageMode === 'zh-HK' ? '最快推薦' : 'BEST'}
@@ -361,7 +392,47 @@ export function HospitalMap({
         </span>
       </div>
 
-      {popupContainer &&
+      {/* Mobile floating Filter & Refresh controls tucked cleanly in top-right */}
+      {(onOpenMobileFilter || onRefresh) && (
+        <div className="absolute right-2.5 top-2.5 z-[450] flex items-center gap-1.5 md:hidden">
+          {onOpenMobileFilter && (
+            <button
+              type="button"
+              onClick={onOpenMobileFilter}
+              className="tactile-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-xs font-bold text-[var(--ink-primary)] shadow-sm backdrop-blur-sm"
+            >
+              <span>{activeFilterLabel || labels.quickFilter}</span>
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              aria-label={labels.refreshNow}
+              className="tactile-press inline-flex h-10 w-10 cursor-pointer items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] shadow-sm backdrop-blur-sm disabled:opacity-50"
+            >
+              <span className={`inline-block text-sm leading-none ${isRefreshing ? 'animate-spin' : ''}`}>↻</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Mobile docked hospital card when a marker is tapped */}
+      {isMobileViewport && selected && (
+        <div className="absolute inset-x-2.5 bottom-3 z-[1100] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-xl md:hidden">
+          <MapPopup
+            hospital={selected}
+            selectedTriageCategory={selectedTriageCategory}
+            languageMode={languageMode}
+            labels={labels.hospitalCard}
+            onClose={closePopup}
+          />
+        </div>
+      )}
+
+      {!isMobileViewport &&
+        popupContainer &&
         selected &&
         createPortal(
           <MapPopup
