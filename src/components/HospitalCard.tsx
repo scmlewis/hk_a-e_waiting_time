@@ -86,7 +86,7 @@ export function HospitalCard({
       }}
       aria-expanded={isExpanded}
       aria-controls={detailsId}
-      className={`enter-fade-up cursor-pointer border border-l-[4px] p-3.5 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-signal)] ${getWaitingTimeBorderColor(
+      className={`enter-fade-up cursor-pointer border border-l-[4px] p-3 sm:p-3.5 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-signal)] ${getWaitingTimeBorderColor(
         selectedTriage.waitStatus,
         isDark,
       )} ${
