@@ -154,7 +154,7 @@ export function DecisionHero({
             type="button"
             onClick={onUseMyLocation}
             disabled={locationStatus === 'locating'}
-            className="tactile-press inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 bg-m3-primary px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50 sm:ml-auto sm:min-h-10 sm:w-auto"
+            className="tactile-press inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 bg-[var(--accent-signal)] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50 sm:ml-auto sm:min-h-10 sm:w-auto"
           >
             <Icon name="map-pin" className="h-3.5 w-3.5" strokeWidth={2.5} />
             {locationStatus === 'locating'

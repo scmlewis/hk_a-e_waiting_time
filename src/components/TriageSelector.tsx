@@ -6,11 +6,14 @@ interface TriageSelectorProps {
   selectedCategory: TriageCategory
   onSelectCategory: (category: TriageCategory) => void
   languageMode: LanguageMode
+  compact?: boolean
 }
 
 interface TriageOption {
   id: TriageCategory
   code: string
+  shortEn: string
+  shortZh: string
   titleEn: string
   titleZh: string
   cueEn: string
@@ -22,6 +25,8 @@ const TRIAGE_OPTIONS: TriageOption[] = [
   {
     id: 'I',
     code: 'I',
+    shortEn: 'I Crit',
+    shortZh: 'I 危殆',
     titleEn: 'Critical',
     titleZh: '危殆',
     cueEn: 'Life-threatening',
@@ -31,6 +36,8 @@ const TRIAGE_OPTIONS: TriageOption[] = [
   {
     id: 'II',
     code: 'II',
+    shortEn: 'II Emerg',
+    shortZh: 'II 危急',
     titleEn: 'Emergency',
     titleZh: '危急',
     cueEn: 'Chest pain / trauma',
@@ -40,6 +47,8 @@ const TRIAGE_OPTIONS: TriageOption[] = [
   {
     id: 'III',
     code: 'III',
+    shortEn: 'III Urg',
+    shortZh: 'III 緊急',
     titleEn: 'Urgent',
     titleZh: '緊急',
     cueEn: 'High fever / fractures',
@@ -49,6 +58,8 @@ const TRIAGE_OPTIONS: TriageOption[] = [
   {
     id: 'IV_V',
     code: 'IV–V',
+    shortEn: 'IV–V Non',
+    shortZh: 'IV-V 非緊急',
     titleEn: 'Semi / Non-urgent',
     titleZh: '次緊急 / 非緊急',
     cueEn: 'Minor cuts / sprains',
@@ -61,9 +72,55 @@ export function TriageSelector({
   selectedCategory,
   onSelectCategory,
   languageMode,
+  compact = false,
 }: TriageSelectorProps) {
   const isZh = languageMode === 'zh-HK'
   const showEmergencyBanner = selectedCategory === 'I' || selectedCategory === 'II'
+
+  if (compact) {
+    return (
+      <div>
+        <div
+          className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
+          role="radiogroup"
+          aria-label="Triage category"
+        >
+          {TRIAGE_OPTIONS.map((option) => {
+            const isSelected = selectedCategory === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => onSelectCategory(option.id)}
+                className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 border px-1.5 font-mono text-[11px] font-bold transition-colors ${
+                  isSelected
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: option.accentDot }} />
+                <span className="truncate">{isZh ? option.shortZh : option.shortEn}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {showEmergencyBanner && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 border-b border-[var(--accent-signal)] bg-[var(--accent-signal-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-signal-ink)]"
+          >
+            <span className="truncate">{isZh ? '危急情況請即致電救護車' : 'Critical emergency? Call ambulance'}</span>
+            <a href="tel:999" className="shrink-0 bg-[var(--accent-signal)] px-2.5 py-1 font-mono text-[10px] text-white">
+              999
+            </a>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <section className="space-y-2.5" aria-label={isZh ? '按症狀緊急程度選擇分流' : 'Select urgency level'}>

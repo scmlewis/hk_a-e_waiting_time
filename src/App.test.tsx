@@ -25,8 +25,8 @@ describe('App UI - Modern Enhancements', () => {
             const icon = btn.querySelector('svg')
             expect(icon).toBeInTheDocument()
 
-            // Check for prominent coloring (M3 primary)
-            expect(btn.className).toContain('bg-m3-primary')
+            // Check for prominent coloring (Signal Vermilion accent)
+            expect(btn.className).toContain('bg-[var(--accent-signal)]')
         })
     })
 

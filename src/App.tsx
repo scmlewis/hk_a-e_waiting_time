@@ -6,6 +6,8 @@ import { CitywidePulse } from './components/CitywidePulse'
 import { TriageSelector } from './components/TriageSelector'
 import { DecisionHero } from './components/DecisionHero'
 import { AlternativesPanel } from './components/AlternativesPanel'
+import { DesktopFilterBar } from './components/DesktopFilterBar'
+import { MobileBottomControls } from './components/MobileBottomControls'
 import { CLUSTER_ORDER, CLUSTER_NAME_ZH_HK } from './constants/hospitalMeta'
 import { getLabels } from './constants/labels'
 import { TRIAGE_KEYS } from './constants/triage'
@@ -307,7 +309,6 @@ function App() {
       : selectedCluster
     : labels.filter.allClusters
 
-  const hasMobileOverlayOpen = isMobileFilterSheetOpen || isMobileSortSheetOpen
   const shouldHighlightAlternatives =
     selectedTriageCategory === 'IV_V' || (decision.citywide.medianWaitMinutes ?? 0) >= 180
 
@@ -382,44 +383,14 @@ function App() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 md:hidden" role="radiogroup" aria-label="Triage category">
-              {(
-                [
-                  { id: 'I', label: isZh ? 'I 危殆' : 'I Crit', dot: '#DC2626' },
-                  { id: 'II', label: isZh ? 'II 危急' : 'II Emerg', dot: '#EA580C' },
-                  { id: 'III', label: isZh ? 'III 緊急' : 'III Urg', dot: '#D97706' },
-                  { id: 'IV_V', label: isZh ? 'IV-V 非緊急' : 'IV–V Non', dot: '#0E7A4B' },
-                ] as const
-              ).map((cat) => {
-                const selected = selectedTriageCategory === cat.id
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => handleTriageCategoryChange(cat.id)}
-                    className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 border px-1.5 font-mono text-[11px] font-bold transition-colors ${
-                      selected
-                        ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: cat.dot }} />
-                    <span className="truncate">{cat.label}</span>
-                  </button>
-                )
-              })}
+            <div className="md:hidden">
+              <TriageSelector
+                selectedCategory={selectedTriageCategory}
+                onSelectCategory={handleTriageCategoryChange}
+                languageMode={languageMode}
+                compact
+              />
             </div>
-
-            {(selectedTriageCategory === 'I' || selectedTriageCategory === 'II') && (
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--accent-signal)] bg-[var(--accent-signal-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-signal-ink)] md:hidden">
-                <span className="truncate">{isZh ? '危急情況請即致電救護車' : 'Critical emergency? Call ambulance'}</span>
-                <a href="tel:999" className="shrink-0 bg-[var(--accent-signal)] px-2.5 py-1 font-mono text-[10px] text-white">
-                  999
-                </a>
-              </div>
-            )}
 
             <div className="h-[calc(100dvh-182px)] min-h-[440px] md:h-[calc(100dvh-230px)]">
               <Suspense
@@ -493,7 +464,7 @@ function App() {
                     type="button"
                     onClick={() => void handleUseMyLocation()}
                     disabled={locationStatus === 'locating'}
-                    className="tactile-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 bg-m3-primary px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50"
+                    className="tactile-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 bg-[var(--accent-signal)] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--accent-signal-hover)] disabled:opacity-50"
                   >
                     <Icon name="map-pin" className="h-3.5 w-3.5" strokeWidth={2.5} />
                     {locationStatus === 'locating' ? labels.locating : labels.useMyLocation}
@@ -536,65 +507,20 @@ function App() {
               />
 
               {/* 4. Compact Filter & Sort Instrument Bar (Desktop) */}
-              <section className="instrument-card hidden flex-wrap items-center gap-2.5 p-3 md:flex">
-                <div className="relative flex-1 min-w-[180px]">
-                  <input
-                    type="text"
-                    value={searchValue}
-                    onChange={(event) => handleSearchChange(event.target.value)}
-                    placeholder={isZh ? '搜尋醫院或地區（如：瑪麗、沙田）' : 'Search hospital or district...'}
-                    className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 pr-8 text-xs font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus-visible:border-[var(--border-strong)] focus-visible:outline-none"
-                  />
-                  {searchValue && (
-                    <button
-                      type="button"
-                      onClick={() => handleSearchChange('')}
-                      aria-label="Clear search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    >
-                      <Icon name="close" className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {clusterOptions.length > 0 && (
-                  <select
-                    value={selectedCluster}
-                    onChange={(event) => handleClusterChange(event.target.value)}
-                    aria-label={labels.filter.cluster}
-                    className="cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] focus-visible:border-[var(--border-strong)] focus-visible:outline-none"
-                  >
-                    <option value="">{labels.filter.allClusters}</option>
-                    {clusterOptions.map((cluster) => (
-                      <option key={cluster.value} value={cluster.value}>
-                        {cluster.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                <div className="flex items-center border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-                  {(['fastest', 'waiting', 'nearest', 'name'] as const).map((mode) => {
-                    const disabled = mode === 'nearest' && !isNearestSortAvailable
-                    const active = effectiveSortMode === mode
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleSortModeChange(mode)}
-                        className={`cursor-pointer px-2.5 py-1.5 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-                          active
-                            ? 'bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
-                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        {sortLabelMap[mode]}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
+              <DesktopFilterBar
+                languageMode={languageMode}
+                searchValue={searchValue}
+                selectedCluster={selectedCluster}
+                clusterOptions={clusterOptions}
+                clusterLabel={labels.filter.cluster}
+                allClustersLabel={labels.filter.allClusters}
+                effectiveSortMode={effectiveSortMode}
+                isNearestSortAvailable={isNearestSortAvailable}
+                sortLabelMap={sortLabelMap}
+                onSearchChange={handleSearchChange}
+                onClusterChange={handleClusterChange}
+                onSortModeChange={handleSortModeChange}
+              />
 
               {/* 5. Pinned Watchlist Strip */}
               {pinnedList.length > 0 && (
@@ -719,177 +645,28 @@ function App() {
         )}
       </main>
 
-      {/* Mobile Overlay Backdrop */}
-      {hasMobileOverlayOpen && (
-        <div
-          className="fixed inset-0 z-[1150] bg-black/50 md:hidden"
-          onClick={() => {
-            setIsMobileFilterSheetOpen(false)
-            setIsMobileSortSheetOpen(false)
-          }}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Mobile Filter Sheet (works on both Decide and Map views) */}
-      {(activeView === 'wait-times' || activeView === 'map') && (
-        <div
-          className={`fixed inset-x-0 bottom-0 z-[1200] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
-            isMobileFilterSheetOpen ? 'translate-y-0' : 'translate-y-full'
-          }`}
-          role="dialog"
-          aria-modal="true"
-          aria-hidden={!isMobileFilterSheetOpen}
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-              {labels.showFiltersSettings}
-            </p>
-            <button
-              type="button"
-              onClick={() => setIsMobileFilterSheetOpen(false)}
-              className="min-h-10 border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
-            >
-              {labels.hospitalTable.hide}
-            </button>
-          </div>
-          <div className="space-y-3">
-            <input
-              type="text"
-              value={searchValue}
-              onChange={(event) => handleSearchChange(event.target.value)}
-              placeholder={labels.filter.searchPlaceholder}
-              className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--ink-primary)]"
-            />
-            {clusterOptions.length > 0 && (
-              <select
-                value={selectedCluster}
-                onChange={(event) => handleClusterChange(event.target.value)}
-                className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--ink-primary)]"
-              >
-                <option value="">{labels.filter.allClusters}</option>
-                {clusterOptions.map((cluster) => (
-                  <option key={cluster.value} value={cluster.value}>
-                    {cluster.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Sort Sheet */}
-      {activeView === 'wait-times' && (
-        <div
-          className={`fixed inset-x-0 bottom-0 z-[1200] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 md:hidden ${
-            isMobileSortSheetOpen ? 'translate-y-0' : 'translate-y-full'
-          }`}
-          role="dialog"
-          aria-modal="true"
-          aria-hidden={!isMobileSortSheetOpen}
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-              {labels.quickSort}
-            </p>
-            <button
-              type="button"
-              onClick={() => setIsMobileSortSheetOpen(false)}
-              className="min-h-10 border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink-primary)]"
-            >
-              {labels.hospitalTable.hide}
-            </button>
-          </div>
-          <div className="grid gap-2">
-            {(['fastest', 'waiting', 'nearest', 'name'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                disabled={mode === 'nearest' && !isNearestSortAvailable}
-                onClick={() => {
-                  handleSortModeChange(mode)
-                  setIsMobileSortSheetOpen(false)
-                }}
-                className={`w-full border px-4 py-3 text-left text-sm font-bold disabled:opacity-40 ${
-                  effectiveSortMode === mode
-                    ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
-                    : 'border-[var(--border-subtle)] text-[var(--ink-primary)]'
-                }`}
-              >
-                {sortLabelMap[mode]}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Bottom Action Bar (Decide view only; Map mode uses compact floating controls) */}
-      {activeView === 'wait-times' && (
-        <div
-          className={`fixed inset-x-0 bottom-0 z-[600] border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 pt-2.5 pb-6 transition-transform duration-200 md:hidden ${
-            hasMobileOverlayOpen ? 'translate-y-full' : 'translate-y-0'
-          }`}
-        >
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              disabled={loading || isRefreshing}
-              className="flex min-h-11 min-w-[3rem] items-center justify-center border border-[var(--border-strong)] text-[var(--ink-primary)]"
-              aria-label={labels.refreshNow}
-            >
-              <Icon name="refresh" className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            </button>
-            {activeView === 'wait-times' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMobileFilterSheetOpen(false)
-                  setIsMobileSortSheetOpen(true)
-                }}
-                className="flex-1 min-h-11 border border-[var(--border-subtle)] px-3 py-1.5 text-left"
-              >
-                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
-                  {labels.quickSort}
-                </div>
-                <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
-                  {sortLabelMap[effectiveSortMode]}
-                </div>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileSortSheetOpen(false)
-                setIsMobileFilterSheetOpen((value) => !value)
-              }}
-              className="flex-1 min-h-11 border border-[var(--border-subtle)] px-3 py-1.5 text-left"
-            >
-              <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
-                {labels.quickFilter}
-              </div>
-              <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
-                {activeClusterLabel}
-              </div>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Scroll to top */}
-      {activeView === 'wait-times' && (
-        <button
-          type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          aria-label="Scroll to top"
-          className={`fixed bottom-24 right-4 z-40 flex h-10 w-10 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-all duration-200 md:hidden ${
-            showScrollTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
-          }`}
-        >
-          <Icon name="chevron-down" className="h-4 w-4 -rotate-180" />
-        </button>
-      )}
+      <MobileBottomControls
+        activeView={activeView}
+        labels={labels}
+        searchValue={searchValue}
+        selectedCluster={selectedCluster}
+        clusterOptions={clusterOptions}
+        activeClusterLabel={activeClusterLabel}
+        effectiveSortMode={effectiveSortMode}
+        isNearestSortAvailable={isNearestSortAvailable}
+        sortLabelMap={sortLabelMap}
+        loading={loading}
+        isRefreshing={isRefreshing}
+        showScrollTop={showScrollTop}
+        isFilterSheetOpen={isMobileFilterSheetOpen}
+        isSortSheetOpen={isMobileSortSheetOpen}
+        onSearchChange={handleSearchChange}
+        onClusterChange={handleClusterChange}
+        onSortModeChange={handleSortModeChange}
+        onRefresh={() => void loadData()}
+        onSetFilterSheetOpen={setIsMobileFilterSheetOpen}
+        onSetSortSheetOpen={setIsMobileSortSheetOpen}
+      />
 
       <Snackbar
         message={snackMessage}

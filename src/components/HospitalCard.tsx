@@ -73,20 +73,9 @@ export function HospitalCard({
   return (
     <article
       ref={cardRef}
-      onClick={onToggleExpanded}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onToggleExpanded()
-        }
-      }}
-      aria-expanded={isExpanded}
-      aria-controls={detailsId}
-      className={`enter-fade-up cursor-pointer border border-l-[4px] p-3 sm:p-3.5 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-signal)] ${getWaitingTimeBorderColor(
+      className={`enter-fade-up border border-l-[4px] p-3 sm:p-3.5 transition-colors duration-150 motion-reduce:transition-none ${getWaitingTimeBorderColor(
         selectedTriage.waitStatus,
         isDark,
       )} ${
@@ -95,8 +84,15 @@ export function HospitalCard({
           : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex items-start justify-between gap-2">
+        <button
+          type="button"
+          onClick={onToggleExpanded}
+          aria-expanded={isExpanded}
+          aria-controls={detailsId}
+          className="flex min-w-0 flex-1 cursor-pointer items-start justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-signal)]"
+        >
+          <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-sm font-bold tracking-tight text-[var(--ink-primary)] sm:text-[15px]">
               {hospital.hospitalName}
@@ -139,9 +135,7 @@ export function HospitalCard({
           </div>
         </div>
 
-        {/* Right telemetry block */}
-        <div className="flex shrink-0 items-start gap-2.5">
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <div className="flex items-center justify-end gap-1.5">
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${getWaitingTimeBg(
@@ -204,33 +198,47 @@ export function HospitalCard({
               </div>
             )}
           </div>
+        </button>
 
-          <div className="flex flex-col items-center gap-1.5 pt-0.5">
-            {onTogglePinned && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onTogglePinned()
-                }}
-                aria-label={isPinned ? (isZh ? '取消置頂' : 'Unpin hospital') : (isZh ? '置頂監察' : 'Pin to watchlist')}
-                aria-pressed={isPinned}
-                className={`p-1 transition-colors ${
-                  isPinned
-                    ? 'text-[var(--accent-signal)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <Icon name="pin" className="h-3.5 w-3.5" strokeWidth={isPinned ? 2.6 : 1.8} />
-              </button>
-            )}
+        <div className="flex shrink-0 flex-col items-center gap-1.5 pt-0.5">
+          {onTogglePinned && (
+            <button
+              type="button"
+              onClick={onTogglePinned}
+              aria-label={isPinned ? (isZh ? '取消置頂' : 'Unpin hospital') : (isZh ? '置頂監察' : 'Pin to watchlist')}
+              aria-pressed={isPinned}
+              className={`cursor-pointer p-1 transition-colors ${
+                isPinned
+                  ? 'text-[var(--accent-signal)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Icon name="pin" className="h-3.5 w-3.5" strokeWidth={isPinned ? 2.6 : 1.8} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleExpanded}
+            aria-label={
+              isExpanded
+                ? isZh
+                  ? '收起詳情'
+                  : 'Collapse details'
+                : isZh
+                  ? '展開詳情'
+                  : 'Expand details'
+            }
+            aria-expanded={isExpanded}
+            aria-controls={detailsId}
+            className="cursor-pointer p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+          >
             <Icon
               name="chevron-down"
-              className={`h-4 w-4 text-[var(--ink-muted)] transition-transform duration-200 ${
+              className={`h-4 w-4 transition-transform duration-200 ${
                 isExpanded ? 'rotate-180' : ''
               }`}
             />
-          </div>
+          </button>
         </div>
       </div>
 

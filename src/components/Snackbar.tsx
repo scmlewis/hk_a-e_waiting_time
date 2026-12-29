@@ -12,21 +12,21 @@ interface SnackbarProps {
 
 const typeStyles: Record<SnackbarType, { bg: string; text: string; border: string; icon: string }> = {
   info: {
-    bg: 'bg-m3-surface-container-high',
-    text: 'text-m3-on-surface',
-    border: 'border-m3-outline-variant',
+    bg: 'bg-[var(--bg-surface-subtle)]',
+    text: 'text-[var(--ink-primary)]',
+    border: 'border-[var(--border-subtle)]',
     icon: '',
   },
   error: {
-    bg: 'bg-m3-error-container',
-    text: 'text-m3-on-error-container',
-    border: 'border-m3-error',
+    bg: 'bg-[var(--status-long-bg)]',
+    text: 'text-[var(--status-long)]',
+    border: 'border-[var(--status-long)]',
     icon: '',
   },
   warning: {
-    bg: 'bg-m3-surface-container-high',
-    text: 'text-m3-on-surface',
-    border: 'border-m3-tertiary',
+    bg: 'bg-[var(--bg-surface-subtle)]',
+    text: 'text-[var(--ink-primary)]',
+    border: 'border-[var(--status-moderate)]',
     icon: '',
   },
 }
@@ -68,12 +68,12 @@ export function Snackbar({ message, type, visible, onDismiss }: SnackbarProps) {
         style={{ maxWidth: 560 }}
       >
         {type === 'error' && <Icon name="info" className="h-4 w-4 shrink-0" strokeWidth={2.5} />}
-        {type === 'warning' && <Icon name="info" className="h-4 w-4 shrink-0 text-m3-tertiary" strokeWidth={2.5} />}
+        {type === 'warning' && <Icon name="info" className="h-4 w-4 shrink-0 text-[var(--status-moderate)]" strokeWidth={2.5} />}
         <span className="flex-1">{message}</span>
         <button
           type="button"
           onClick={onDismiss}
-          className="shrink-0 p-1 text-m3-on-surface-variant hover:text-m3-on-surface transition-colors"
+          className="shrink-0 p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
           aria-label="Dismiss"
         >
           <Icon name="close" className="h-4 w-4" />
