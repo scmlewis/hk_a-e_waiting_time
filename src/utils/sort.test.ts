@@ -12,7 +12,7 @@ describe('sortHospitals utility', () => {
       triage: {
         'III': { waitingMinutes: 120, waitStatus: 'moderate', waitingTimeText: '2 hours' }
       }
-    } as any,
+    } as unknown as HospitalWaitingTime,
     {
       hospitalName: 'Hospital A',
       updateTime: '12:00',
@@ -21,7 +21,7 @@ describe('sortHospitals utility', () => {
       triage: {
         'III': { waitingMinutes: 60, waitStatus: 'short', waitingTimeText: '1 hour' }
       }
-    } as any,
+    } as unknown as HospitalWaitingTime,
     {
       hospitalName: 'Hospital C',
       updateTime: '12:00',
@@ -30,7 +30,7 @@ describe('sortHospitals utility', () => {
       triage: {
         'III': { waitingMinutes: null, waitStatus: 'unknown', waitingTimeText: 'Unknown' }
       }
-    } as any,
+    } as unknown as HospitalWaitingTime,
   ]
 
   it('sorts by name A-Z', () => {
@@ -62,12 +62,12 @@ describe('sortHospitals utility', () => {
         hospitalName: 'B',
         distanceKm: 10,
         triage: { 'III': { waitingMinutes: 120 } }
-      } as any,
+      } as unknown as HospitalWaitingTime,
       {
         hospitalName: 'A',
         distanceKm: 10,
         triage: { 'III': { waitingMinutes: 60 } }
-      } as any,
+      } as unknown as HospitalWaitingTime,
     ]
 
     const result = sortHospitals(equalDistances, 'nearest', 'III')

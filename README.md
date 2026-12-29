@@ -15,14 +15,15 @@ When someone needs an A&E department, the last thing they should do is drive to 
 
 ## Key Features
 
-- ** Interactive Map View:** A dependency-free SVG map plotting all 18 public A&E hospitals by real location, colour-coded by the selected triage category, with your GPS position overlaid and tap-for-details popups (wait time, call hospital, open in Maps).
-- ** Live Data Synchronization:** Real-time updates from official Hospital Authority open data endpoints.
-- ** Proactive Performance:** Ultra-lightweight bundle and optimized rendering for instant load times.
-- ** Smart Location Services:** Optional GPS integration to automatically surface the nearest medical facilities and show your position on the map.
-- ** Comprehensive Triage View:** Detailed waiting times across all five triage categories (Critical to Non-urgent) plus an at-a-glance Overview summary.
-- ** Bilingual Interface:** Full English and Traditional Chinese (繁體中文) switching.
-- ** Adaptive Interface:** Full support for System Light/Dark modes with high-contrast accessibility optimizations.
-- ** Responsive by Design:** Engineered for seamless performance across mobile devices, tablets, and desktops, with three switchable views — Wait Times, Overview, and Map.
+- **Interactive Map View:** A Leaflet-powered map plotting all 18 public A&E hospitals by real location with live wait-time pill badges, automatic tile fallback, GPS overlay, and tap-for-details popups (wait time, call hospital, open in Maps).
+- **Time-to-Doctor Decision Engine:** Ranks hospitals by combined estimated travel time + live wait time, with citywide pulse telemetry and local trend sparklines.
+- **Live Data Synchronization & Offline Resilience:** Real-time updates from official Hospital Authority open data endpoints with primary/fallback failover and cached offline fallback.
+- **Proactive Performance:** Code-split map bundle and optimized rendering for instant load times.
+- **Smart Location Services:** Optional GPS integration to automatically surface the nearest and fastest medical facilities and show your position on the map.
+- **Comprehensive Triage View:** Detailed waiting times across all five triage categories (Critical to Non-urgent), a 24h Private Urgent Care alternatives panel, plus an at-a-glance Triage Guide.
+- **Bilingual Interface:** Full English and Traditional Chinese (繁體中文) switching.
+- **Adaptive Interface:** Full support for Daylight and Night Watch dark modes with high-contrast accessibility optimizations.
+- **Responsive by Design:** Engineered for seamless performance across mobile devices, tablets, and desktops, with three switchable views — Decide, Map, and Triage Guide.
 
 ## Tech Stack
 

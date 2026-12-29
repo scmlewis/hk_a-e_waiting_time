@@ -1,0 +1,18 @@
+{
+  "name": "HK A&E Dispatch — Live Emergency Waiting Times",
+  "short_name": "HK A&E Wait",
+  "description": "Live Hong Kong public hospital A&E waiting times, time-to-doctor rankings, and interactive map from Hospital Authority open data.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F3EF",
+  "theme_color": "#F4F3EF",
+  "icons": [
+    {
+      "src": "./emergency-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

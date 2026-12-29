@@ -29,6 +29,11 @@ describe('useLocation hook', () => {
   })
 
   afterEach(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      value: originalGeolocation,
+      configurable: true,
+      writable: true,
+    })
     vi.restoreAllMocks()
   })
 

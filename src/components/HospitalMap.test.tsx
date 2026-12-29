@@ -1,5 +1,5 @@
 // src/components/HospitalMap.test.tsx
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { HospitalMap } from './HospitalMap'
 import type { HospitalWaitingTime } from '../types/ae'

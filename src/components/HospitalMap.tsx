@@ -1,5 +1,5 @@
 // src/components/HospitalMap.tsx
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -36,8 +36,9 @@ interface HospitalMapProps {
 const HK_CENTER: L.LatLngTuple = [22.34, 114.15]
 const HK_ZOOM = 11
 
-// Free, zero-API-key OpenStreetMap tiles (styled via CSS filter for Daylight & Night Watch modes)
+// Free, zero-API-key OpenStreetMap tiles with CARTO fallback if rate-limited or unreachable
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const FALLBACK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
 const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 
 function compactWaitLabel(text: string, locale: LanguageMode): string {
@@ -88,9 +89,10 @@ export function HospitalMap({
   const userMarkerRef = useRef<L.CircleMarker | null>(null)
   const userCircleRef = useRef<L.CircleMarker | null>(null)
   const popupRef = useRef<L.Popup | null>(null)
-  const [popupContainer, setPopupContainer] = useState<HTMLDivElement | null>(null)
+  const [popupContainer] = useState<HTMLDivElement | null>(() =>
+    typeof document !== 'undefined' ? document.createElement('div') : null,
+  )
   const [selectedName, setSelectedName] = useState<string | null>(null)
-  const [mapReady, setMapReady] = useState(false)
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 767px)').matches
@@ -102,7 +104,6 @@ export function HospitalMap({
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const mq = window.matchMedia('(max-width: 767px)')
     const onChange = (event: MediaQueryListEvent) => setIsMobileViewport(event.matches)
-    setIsMobileViewport(mq.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
@@ -110,11 +111,14 @@ export function HospitalMap({
   const marked = hospitals.filter((h) => h.details.location)
   const selected = marked.find((h) => h.hospitalName === selectedName) ?? null
 
-  const selectHospital = (hospital: HospitalWaitingTime) => {
-    setSelectedName(hospital.hospitalName)
-    onSelectHospital?.(hospital.hospitalName)
-    void trackEvent('map_marker_tapped', { hospitalName: hospital.hospitalName })
-  }
+  const selectHospital = useCallback(
+    (hospital: HospitalWaitingTime) => {
+      setSelectedName(hospital.hospitalName)
+      onSelectHospital?.(hospital.hospitalName)
+      void trackEvent('map_marker_tapped', { hospitalName: hospital.hospitalName })
+    },
+    [onSelectHospital],
+  )
 
   const closePopup = () => setSelectedName(null)
 
@@ -146,15 +150,30 @@ export function HospitalMap({
       maxZoom: 18,
     })
 
-    L.tileLayer(OSM_TILE_URL, {
+    const primaryTiles = L.tileLayer(OSM_TILE_URL, {
       attribution: TILE_ATTRIBUTION,
       maxZoom: 18,
     }).addTo(map)
 
+    let tileErrorCount = 0
+    let fallbackApplied = false
+    primaryTiles.on('tileerror', () => {
+      tileErrorCount += 1
+      if (!fallbackApplied && tileErrorCount >= 4) {
+        fallbackApplied = true
+        primaryTiles.remove()
+        L.tileLayer(FALLBACK_TILE_URL, {
+          attribution: `${TILE_ATTRIBUTION} &copy; CARTO`,
+          maxZoom: 18,
+          subdomains: 'abcd',
+        }).addTo(map)
+      }
+    })
+
     L.control.zoom({ position: 'bottomright' }).addTo(map)
 
     mapInstanceRef.current = map
-    setMapReady(true)
+    const markers = markersRef.current
 
     // Ensure Leaflet recalculates dimensions whenever container resizes or becomes visible
     let resizeObserver: ResizeObserver | null = null
@@ -174,29 +193,28 @@ export function HospitalMap({
       resizeObserver?.disconnect()
       map.remove()
       mapInstanceRef.current = null
-      markersRef.current.clear()
+      markers.clear()
       userMarkerRef.current = null
       userCircleRef.current = null
       hasFitInitialBoundsRef.current = false
-      setMapReady(false)
     }
   }, [loading, error, hospitals.length])
 
   // Pan smoothly to highlighted hospital when user interacts with the decision rail
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map || !mapReady || !highlightedHospitalName) return
+    if (!map || !highlightedHospitalName) return
 
     const target = marked.find((h) => h.hospitalName === highlightedHospitalName)
     if (target?.details.location) {
       map.panTo([target.details.location.lat, target.details.location.lng], { animate: true, duration: 0.35 })
     }
-  }, [highlightedHospitalName, marked, mapReady])
+  }, [highlightedHospitalName, marked, loading])
 
   // Sync live wait-time pill markers
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map || !mapReady) return
+    if (!map) return
 
     const nextNames = new Set(marked.map((h) => h.hospitalName))
 
@@ -259,12 +277,12 @@ export function HospitalMap({
         hasFitInitialBoundsRef.current = true
       }
     }
-  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName, mapReady, languageMode, isMobileViewport])
+  }, [marked, selectedTriageCategory, selectedName, highlightedHospitalName, bestHospitalName, loading, languageMode, isMobileViewport, selectHospital])
 
   // Sync user-location marker
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map || !mapReady) return
+    if (!map) return
 
     if (userLocation && locationStatus === 'ready') {
       if (!userCircleRef.current) {
@@ -302,23 +320,21 @@ export function HospitalMap({
         userMarkerRef.current = null
       }
     }
-  }, [userLocation, locationStatus, mapReady])
+  }, [userLocation, locationStatus, loading])
 
   // Sync desktop Leaflet popup (on mobile, we use a spacious docked bottom card instead of an in-map popup)
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map || !mapReady) return
+    if (!map) return
 
     map.closePopup()
     popupRef.current = null
-    setPopupContainer(null)
 
-    if (isMobileViewport) {
+    if (isMobileViewport || !popupContainer) {
       return
     }
 
     if (selected && selected.details.location) {
-      const container = document.createElement('div')
       const popup = L.popup({
         maxWidth: 360,
         minWidth: 280,
@@ -328,18 +344,16 @@ export function HospitalMap({
         className: 'custom-map-popup',
       })
         .setLatLng([selected.details.location.lat, selected.details.location.lng])
-        .setContent(container)
+        .setContent(popupContainer)
         .openOn(map)
 
       popup.on('close', () => {
         setSelectedName(null)
-        setPopupContainer(null)
       })
 
       popupRef.current = popup
-      setPopupContainer(container)
     }
-  }, [selected, mapReady, isMobileViewport])
+  }, [selected, loading, isMobileViewport, popupContainer])
 
   if (loading) {
     return (

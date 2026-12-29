@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppHeader, type AppView } from './components/AppHeader'
 import { AeOverview } from './components/AeOverview'
-import { HospitalMap } from './components/HospitalMap'
 import { HospitalCard } from './components/HospitalCard'
 import { CitywidePulse } from './components/CitywidePulse'
 import { TriageSelector } from './components/TriageSelector'
@@ -16,13 +15,17 @@ import { haversineDistanceKm } from './utils/distance'
 import { localizeWaitTimeText } from './utils/localizeWaitTime'
 import { sortHospitals, type SortMode } from './utils/sort'
 import { computeHospitalDecisions } from './utils/decisionEngine'
-import { getHospitalTrend, recordTrendSnapshot, type TrendSnapshot } from './utils/trendHistory'
+import { getHospitalTrend } from './utils/trendHistory'
 import { Icon } from './components/Icon'
 import { Snackbar, type SnackbarType } from './components/Snackbar'
 
 import { useSettings } from './hooks/useSettings'
 import { useLocation } from './hooks/useLocation'
 import { useWaitingTimes } from './hooks/useWaitingTimes'
+
+const HospitalMap = lazy(() =>
+  import('./components/HospitalMap').then((mod) => ({ default: mod.HospitalMap })),
+)
 
 function App() {
   const {
@@ -36,8 +39,10 @@ function App() {
   const { userLocation, locationStatus, handleUseMyLocation, handleClearLocation } = useLocation()
   const {
     hospitals,
+    trendSnapshots,
     loading,
     isRefreshing,
+    refreshPulse,
     error,
     refreshError,
     isStale,
@@ -54,29 +59,16 @@ function App() {
   const [activeView, setActiveView] = useState<AppView>('wait-times')
   const [expandedHospitalName, setExpandedHospitalName] = useState<string | null>(null)
   const [highlightedHospitalName, setHighlightedHospitalName] = useState<string | null>(null)
-  const [trendSnapshots, setTrendSnapshots] = useState<TrendSnapshot[]>([])
   const [isMobileFilterSheetOpen, setIsMobileFilterSheetOpen] = useState(false)
   const [isMobileSortSheetOpen, setIsMobileSortSheetOpen] = useState(false)
   const [showScrollTop, setShowScrollTop] = useState(false)
-  const [refreshPulse, setRefreshPulse] = useState(false)
-  const [snackVisible, setSnackVisible] = useState(false)
-  const [snackMessage, setSnackMessage] = useState('')
-  const [snackType, setSnackType] = useState<SnackbarType>('info')
+  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null)
 
-  const prevHospitalCountRef = useRef(0)
   const hasTrackedPageViewRef = useRef(false)
   const hadSearchValueRef = useRef(false)
 
   const isZh = languageMode === 'zh-HK'
   const labels = useMemo(() => getLabels(languageMode), [languageMode])
-
-  // Record live snapshots into localStorage for real sparklines & velocity trends
-  useEffect(() => {
-    if (hospitals.length > 0) {
-      const updated = recordTrendSnapshot(hospitals)
-      setTrendSnapshots(updated)
-    }
-  }, [hospitals])
 
   useEffect(() => {
     if (hasTrackedPageViewRef.current) return
@@ -208,6 +200,10 @@ function App() {
     return [...knownOrder, ...remaining]
   }, [displayHospitals])
 
+  const isNearestSortAvailable = userLocation !== null && locationStatus === 'ready'
+  const effectiveSortMode: SortMode =
+    sortMode === 'nearest' && !isNearestSortAvailable ? 'fastest' : sortMode
+
   const visibleHospitals = useMemo(() => {
     const query = searchValue.trim().toLowerCase()
     const filtered = displayHospitals.filter((hospital) => {
@@ -218,8 +214,8 @@ function App() {
       return matchesName && matchesCluster
     })
 
-    return sortHospitals(filtered, sortMode, selectedTriageCategory, userLocation)
-  }, [displayHospitals, searchValue, selectedCluster, sortMode, selectedTriageCategory, userLocation])
+    return sortHospitals(filtered, effectiveSortMode, selectedTriageCategory, userLocation)
+  }, [displayHospitals, searchValue, selectedCluster, effectiveSortMode, selectedTriageCategory, userLocation])
 
   const pinnedList = useMemo(() => {
     if (pinnedHospitals.length === 0) return []
@@ -230,7 +226,6 @@ function App() {
   }, [visibleHospitals, pinnedHospitals, canonicalNameByDisplay])
 
   const hasActiveFilters = searchValue.trim().length > 0 || selectedCluster.length > 0
-  const isNearestSortAvailable = userLocation !== null && locationStatus === 'ready'
 
   const clusterOptions = useMemo(
     () =>
@@ -252,52 +247,52 @@ function App() {
   }, [handleClusterChange, handleSearchChange])
 
   useEffect(() => {
-    if (sortMode === 'nearest' && !isNearestSortAvailable) {
-      setSortMode('fastest')
-    }
-  }, [isNearestSortAvailable, sortMode])
-
-  useEffect(() => {
     const handleScroll = () => setShowScrollTop(window.scrollY > 400)
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
-  useEffect(() => {
-    const currentCount = hospitals.length
-    if (prevHospitalCountRef.current > 0 && currentCount > 0) {
-      setRefreshPulse(true)
-      const timer = setTimeout(() => setRefreshPulse(false), 1200)
-      return () => clearTimeout(timer)
+  const activeNotice = useMemo<{ key: string; message: string; type: SnackbarType } | null>(() => {
+    if (loading) return null
+    if (isRefreshing) {
+      return { key: 'refreshing', message: labels.refreshingData, type: 'info' }
     }
-    prevHospitalCountRef.current = currentCount
-  }, [hospitals])
-
-  useEffect(() => {
-    if (!loading && isRefreshing) {
-      setSnackMessage(labels.refreshingData)
-      setSnackType('info')
-      setSnackVisible(true)
+    if (refreshError && hospitals.length > 0) {
+      return {
+        key: `error:${refreshError}`,
+        message: `${refreshError}. ${labels.refreshErrorSuffix}`,
+        type: 'error',
+      }
     }
-  }, [loading, isRefreshing, labels.refreshingData])
-
-  useEffect(() => {
-    if (!loading && refreshError && hospitals.length > 0) {
-      setSnackMessage(`${refreshError}. ${labels.refreshErrorSuffix}`)
-      setSnackType('error')
-      setSnackVisible(true)
+    if (isSourceStale && hospitals.length > 0) {
+      return {
+        key: `stale:${sourceUpdateTime}`,
+        message: labels.staleTimestamp,
+        type: 'warning',
+      }
     }
-  }, [loading, refreshError, hospitals.length, labels.refreshErrorSuffix])
+    return null
+  }, [
+    loading,
+    isRefreshing,
+    refreshError,
+    isSourceStale,
+    hospitals.length,
+    sourceUpdateTime,
+    labels.refreshingData,
+    labels.refreshErrorSuffix,
+    labels.staleTimestamp,
+  ])
 
-  useEffect(() => {
-    if (!loading && isSourceStale && hospitals.length > 0) {
-      setSnackMessage(labels.staleTimestamp)
-      setSnackType('warning')
-      setSnackVisible(true)
+  const snackVisible = activeNotice !== null && dismissedNoticeKey !== activeNotice.key
+  const snackMessage = activeNotice?.message ?? ''
+  const snackType: SnackbarType = activeNotice?.type ?? 'info'
+
+  const handleSnackDismiss = useCallback(() => {
+    if (activeNotice) {
+      setDismissedNoticeKey(activeNotice.key)
     }
-  }, [loading, isSourceStale, hospitals.length, labels.staleTimestamp])
-
-  const handleSnackDismiss = useCallback(() => setSnackVisible(false), [])
+  }, [activeNotice])
 
   const sortLabelMap: Record<SortMode, string> = {
     fastest: isZh ? '最快見醫生' : 'Time-to-Doctor',
@@ -427,26 +422,35 @@ function App() {
             )}
 
             <div className="h-[calc(100dvh-182px)] min-h-[440px] md:h-[calc(100dvh-230px)]">
-              <HospitalMap
-                hospitals={visibleHospitals}
-                selectedTriageCategory={selectedTriageCategory}
-                userLocation={userLocation}
-                locationStatus={locationStatus}
-                loading={loading}
-                error={error}
-                labels={labels}
-                languageMode={languageMode}
-                isDark={isDark}
-                highlightedHospitalName={highlightedHospitalName}
-                bestHospitalName={decision.bestHospital?.hospitalName ?? null}
-                onSelectHospital={(name) => setHighlightedHospitalName(name)}
-                fillHeight
-                edgeToEdgeMobile
-                onOpenMobileFilter={() => setIsMobileFilterSheetOpen(true)}
-                activeFilterLabel={activeClusterLabel}
-                onRefresh={() => void loadData()}
-                isRefreshing={isRefreshing}
-              />
+              <Suspense
+                fallback={
+                  <div
+                    className="h-full min-h-[440px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)]"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <HospitalMap
+                  hospitals={visibleHospitals}
+                  selectedTriageCategory={selectedTriageCategory}
+                  userLocation={userLocation}
+                  locationStatus={locationStatus}
+                  loading={loading}
+                  error={error}
+                  labels={labels}
+                  languageMode={languageMode}
+                  isDark={isDark}
+                  highlightedHospitalName={highlightedHospitalName}
+                  bestHospitalName={decision.bestHospital?.hospitalName ?? null}
+                  onSelectHospital={(name) => setHighlightedHospitalName(name)}
+                  fillHeight
+                  edgeToEdgeMobile
+                  onOpenMobileFilter={() => setIsMobileFilterSheetOpen(true)}
+                  activeFilterLabel={activeClusterLabel}
+                  onRefresh={() => void loadData()}
+                  isRefreshing={isRefreshing}
+                />
+              </Suspense>
             </div>
           </div>
         )}
@@ -572,7 +576,7 @@ function App() {
                 <div className="flex items-center border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
                   {(['fastest', 'waiting', 'nearest', 'name'] as const).map((mode) => {
                     const disabled = mode === 'nearest' && !isNearestSortAvailable
-                    const active = sortMode === mode
+                    const active = effectiveSortMode === mode
                     return (
                       <button
                         key={mode}
@@ -611,8 +615,8 @@ function App() {
                 <div className="flex items-center justify-between">
                   <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
                     {isZh
-                      ? `全港公立急症室 (${visibleHospitals.length}) · ${sortLabelMap[sortMode]}`
-                      : `ALL PUBLIC A&E (${visibleHospitals.length}) · ${sortLabelMap[sortMode].toUpperCase()}`}
+                      ? `全港公立急症室 (${visibleHospitals.length}) · ${sortLabelMap[effectiveSortMode]}`
+                      : `ALL PUBLIC A&E (${visibleHospitals.length}) · ${sortLabelMap[effectiveSortMode].toUpperCase()}`}
                   </h2>
                   {hasActiveFilters && (
                     <button
@@ -672,28 +676,44 @@ function App() {
                 languageMode={languageMode}
                 defaultOpen={shouldHighlightAlternatives}
               />
+
+              {/* 8. Medical Data Disclaimer */}
+              <footer className="border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                {isZh
+                  ? '免責聲明：等候時間資料來自香港醫院管理局開放數據，僅供參考，並非醫療建議。實際輪候時間受即時分流及搶救個案影響；如遇危急情況，請立即致電 999。'
+                  : 'Disclaimer: Waiting times are sourced from Hong Kong Hospital Authority open data for reference only and do not constitute medical advice. Actual waits vary with real-time triage; dial 999 for life-threatening emergencies.'}
+              </footer>
             </div>
 
             {/* RIGHT: Persistent Sticky Live Map (Desktop Split-Canvas) */}
             <aside className="hidden lg:sticky lg:top-[82px] lg:col-span-5 lg:block lg:h-[calc(100dvh-104px)]">
-              <HospitalMap
-                hospitals={visibleHospitals}
-                selectedTriageCategory={selectedTriageCategory}
-                userLocation={userLocation}
-                locationStatus={locationStatus}
-                loading={loading}
-                error={error}
-                labels={labels}
-                languageMode={languageMode}
-                isDark={isDark}
-                highlightedHospitalName={highlightedHospitalName}
-                bestHospitalName={decision.bestHospital?.hospitalName ?? null}
-                onSelectHospital={(name) => {
-                  setExpandedHospitalName(name)
-                  setHighlightedHospitalName(name)
-                }}
-                fillHeight
-              />
+              <Suspense
+                fallback={
+                  <div
+                    className="h-full min-h-[480px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)]"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <HospitalMap
+                  hospitals={visibleHospitals}
+                  selectedTriageCategory={selectedTriageCategory}
+                  userLocation={userLocation}
+                  locationStatus={locationStatus}
+                  loading={loading}
+                  error={error}
+                  labels={labels}
+                  languageMode={languageMode}
+                  isDark={isDark}
+                  highlightedHospitalName={highlightedHospitalName}
+                  bestHospitalName={decision.bestHospital?.hospitalName ?? null}
+                  onSelectHospital={(name) => {
+                    setExpandedHospitalName(name)
+                    setHighlightedHospitalName(name)
+                  }}
+                  fillHeight
+                />
+              </Suspense>
             </aside>
           </div>
         )}
@@ -792,7 +812,7 @@ function App() {
                   setIsMobileSortSheetOpen(false)
                 }}
                 className={`w-full border px-4 py-3 text-left text-sm font-bold disabled:opacity-40 ${
-                  sortMode === mode
+                  effectiveSortMode === mode
                     ? 'border-[var(--border-strong)] bg-[var(--bg-ink-invert)] text-[var(--ink-invert-text)]'
                     : 'border-[var(--border-subtle)] text-[var(--ink-primary)]'
                 }`}
@@ -834,7 +854,7 @@ function App() {
                   {labels.quickSort}
                 </div>
                 <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
-                  {sortLabelMap[sortMode]}
+                  {sortLabelMap[effectiveSortMode]}
                 </div>
               </button>
             )}

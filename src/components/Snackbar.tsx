@@ -32,19 +32,19 @@ const typeStyles: Record<SnackbarType, { bg: string; text: string; border: strin
 }
 
 export function Snackbar({ message, type, visible, onDismiss }: SnackbarProps) {
-  const [shouldRender, setShouldRender] = useState(false)
-  const [animating, setAnimating] = useState(false)
+  const [exiting, setExiting] = useState(false)
+  const [prevVisible, setPrevVisible] = useState(visible)
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible)
+    setExiting(!visible)
+  }
 
   useEffect(() => {
-    if (visible) {
-      setShouldRender(true)
-      setAnimating(true)
-    } else if (shouldRender) {
-      setAnimating(false)
-      const timer = setTimeout(() => setShouldRender(false), 150)
-      return () => clearTimeout(timer)
-    }
-  }, [visible, shouldRender])
+    if (!exiting) return
+    const timer = setTimeout(() => setExiting(false), 150)
+    return () => clearTimeout(timer)
+  }, [exiting])
 
   useEffect(() => {
     if (!visible) return
@@ -52,7 +52,7 @@ export function Snackbar({ message, type, visible, onDismiss }: SnackbarProps) {
     return () => clearTimeout(timer)
   }, [visible, onDismiss])
 
-  if (!shouldRender) return null
+  if (!visible && !exiting) return null
 
   const styles = typeStyles[type]
 
@@ -63,7 +63,7 @@ export function Snackbar({ message, type, visible, onDismiss }: SnackbarProps) {
     >
       <div
         className={`flex items-center gap-3 border px-4 py-3 text-sm font-medium ${styles.bg} ${styles.text} ${styles.border} ${
-          animating ? 'snack-enter' : 'snack-exit'
+          visible ? 'snack-enter' : 'snack-exit'
         }`}
         style={{ maxWidth: 560 }}
       >
